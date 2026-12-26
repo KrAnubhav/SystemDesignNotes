@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 5: TCP, UDP, TLS, HTTP, HTTPS, WebSocket, gRPC</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture4.html">Prev: OSI Model</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 5 &mdash; Network Protocols (L7 &rarr; L4 &rarr; L3)</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Network Protocols Deep Dive</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 5 &mdash; InterviewWithBunny &bull; Complete notes from <code>lrcture5.txt</code></div>
+
+        <h2 class="section">1. Study Approach: Reverse Order (L7 &rarr; L4 &rarr; L3)</h2>
+        <p>From <a href="lecture4.html" style="color:#8c1c1c; font-weight:700;">Lecture 4</a>, only <strong>3 OSI layers</strong> matter for System Design interviews. Instead of starting at Layer 3 (IP), the instructor goes in <strong>reverse order</strong> &mdash; starting with Layer 7 (what we interact with daily), then going deeper!</p>
+
+        <div class="diagram">
+            <div class="node red">Layer 7: Application<br><span class="small-note">HTTP, HTTPS, WebSocket, gRPC, DNS, SMTP</span></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Layer 4: Transport<br><span class="small-note">TCP, UDP, QUIC</span></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green">Layer 3: Network<br><span class="small-note">IPv4, IPv6</span></div>
+        </div>
+
+        <h2 class="section">2. Layer 7: HTTP, HTTPS &amp; TLS (Friend Call Analogy)</h2>
+        <p><strong>HTTP = HyperText Transfer Protocol.</strong> Imagine <strong>Friend 1 (Client)</strong> calling <strong>Friend 2 (Server)</strong> on WhatsApp or a phone call:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 124" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Friend 1 / Client -->
+                <rect x="14" y="18" width="136" height="84" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="82" y="54" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Friend 1</text>
+                <text x="82" y="74" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">(Client)</text>
+
+                <!-- Step 1: TCP -->
+                <rect x="176" y="10" width="388" height="28" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="370" y="29" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">1. TCP: "Hello!" &harr; "Hello! Can you hear me?" (Backbone)</text>
+
+                <!-- Step 2: TLS (for HTTPS) -->
+                <rect x="176" y="46" width="388" height="28" rx="5" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+                <text x="370" y="65" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#92400e" text-anchor="middle">2. TLS (HTTPS only): "Are you alone?" (Secure Tunnel!)</text>
+
+                <!-- Step 3: HTTP / HTTPS Data -->
+                <rect x="176" y="82" width="388" height="28" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="370" y="101" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">3. Data: Normal chat (HTTP) or Secret gossip (HTTPS)</text>
+
+                <!-- Friend 2 / Server -->
+                <rect x="590" y="18" width="136" height="84" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="658" y="54" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Friend 2</text>
+                <text x="658" y="74" font-family="Kalam, cursive" font-size="11.5" fill="#7a2e2e" text-anchor="middle">(Server)</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li><strong>TCP First (Backbone):</strong> Before <em>any</em> HTTP or HTTPS conversation, TCP confirms both sides can talk (hello &harr; hello). Without TCP established, HTTP cannot start!</li>
+            <li><strong>HTTP (Normal Call):</strong> Sends plain data/requests from client to server &mdash; unencrypted.</li>
+            <li><strong>HTTPS (Secret Gossip):</strong> Secure transfer so <strong>no hacker or eavesdropper</strong> can overhear or intercept your data!</li>
+            <li><strong>TLS (Transport Layer Security):</strong> Before sending secret HTTPS data, TLS checks <em>"is anyone beside you?"</em> and builds a <strong>secure tunnel</strong> between client and server.</li>
+        </ul>
+
+        <div class="callout blue">
+            <div class="callout-title">Key Rule</div>
+            <p><strong>HTTP</strong> = TCP + plain request/response. &nbsp;|&nbsp; <strong>HTTPS</strong> = TCP + <strong>TLS (secure tunnel)</strong> + encrypted HTTP!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 5 &bull; Network Protocols</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Layer 7: WebSocket (vs. Client Pull &amp; SSE)</h2>
+        <p>In real phone calls, you don't always wait silently until the other person finishes &mdash; both sides can talk simultaneously (<strong>bidirectional, overlapping</strong> communication)! Compare the <strong>3 patterns</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 120" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- 1. Standard HTTP (Client -> Server) -->
+                <rect x="10" y="10" width="228" height="98" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="124" y="30" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1. Standard HTTP (1-Way)</text>
+                <rect x="24" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#1e3a5f"/><text x="57" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Client</text>
+                <line x1="90" y1="62" x2="152" y2="62" stroke="#1e3a5f" stroke-width="2"/><polygon points="150,57 158,62 150,67" fill="#1e3a5f"/>
+                <rect x="158" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#1e3a5f"/><text x="191" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Server</text>
+                <text x="124" y="96" font-family="Kalam, cursive" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Client pulls photos (Facebook)</text>
+
+                <!-- 2. SSE (Server -> Client) -->
+                <rect x="256" y="10" width="228" height="98" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+                <text x="370" y="30" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">2. SSE (1-Way Push)</text>
+                <rect x="270" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#b45309"/><text x="303" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Client</text>
+                <line x1="404" y1="62" x2="342" y2="62" stroke="#b45309" stroke-width="2"/><polygon points="344,57 336,62 344,67" fill="#b45309"/>
+                <rect x="404" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#b45309"/><text x="437" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Server</text>
+                <text x="370" y="96" font-family="Kalam, cursive" font-size="10.5" fill="#92400e" text-anchor="middle">Server-Sent Events notify client</text>
+
+                <!-- 3. WebSocket (Bidirectional) -->
+                <rect x="502" y="10" width="228" height="98" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="616" y="30" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">3. WebSocket (2-Way)</text>
+                <rect x="516" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#2f6b3a"/><text x="549" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Client</text>
+                <line x1="582" y1="62" x2="650" y2="62" stroke="#2f6b3a" stroke-width="2.5"/>
+                <polygon points="588,57 580,62 588,67" fill="#2f6b3a"/>
+                <polygon points="644,57 652,62 644,67" fill="#2f6b3a"/>
+                <rect x="650" y="48" width="66" height="28" rx="4" fill="#fff" stroke="#2f6b3a"/><text x="683" y="66" font-family="Courier New, monospace" font-size="10.5" text-anchor="middle">Server</text>
+                <text x="616" y="96" font-family="Kalam, cursive" font-size="10.5" fill="#2f6b3a" text-anchor="middle">Persistent full-duplex channel!</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">How a WebSocket Connection Is Established (Step-by-Step)</h3>
+        <div class="diagram">
+            <div class="node">1. TCP Connection</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">2. HTTP / HTTPS<br>Established</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node amber">3. Client Sends<br><strong>Header: Upgrade</strong></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green">4. Protocol Switches<br><strong>to WebSocket!</strong></div>
+        </div>
+        <ul>
+            <li>Behind the scenes, WebSocket is simply an <strong>upgraded HTTP/HTTPS connection</strong>!</li>
+            <li>Once confirmed, the channel stays <strong>permanently open</strong> (persistent) until the session expires or client/server disconnects manually. Both sides can send data anytime!</li>
+        </ul>
+
+        <h2 class="section">4. Layer 7: gRPC (vs. REST / Heavy HTTP Headers)</h2>
+        <p>Inspecting network calls on <strong>Amazon's website</strong> reveals every HTTP/HTTPS request carries <strong>many heavy headers</strong> (request headers, response headers, general headers, client info, request type, data type) &mdash; which slows calls down!</p>
+        <div class="box center">
+            <p><strong>River Analogy (speed <code>10 km/h</code>):</strong> Throw two objects into the river &mdash; the <strong>lighter object</strong> reaches the destination much faster than the heavier one! Tiny compressed payload/headers = way faster network calls!</p>
+        </div>
+        <ul>
+            <li><strong>gRPC Advantage:</strong> Payload &amp; headers are <strong>compressed</strong> (negligible header size) &rarr; <span class="highlight">5&ndash;10&times; faster</span> than normal REST!</li>
+            <li><strong>gRPC Downside:</strong> Because data is compressed binary, it is <strong>NOT human-readable</strong> (unlike REST JSON payloads) &mdash; so normal browser clients cannot read it easily!</li>
+            <li><strong>Where to Use gRPC:</strong> <span class="highlight">Server-to-Server (internal microservice) communication</span> &mdash; NOT client/browser-to-server (where REST is standard).</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 5 &bull; Network Protocols</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Layer 4 (Transport): TCP vs. UDP vs. QUIC</h2>
+        <p><strong>Analogy (Layer 7 vs Layer 4):</strong> Building a software app on Windows &mdash; the <em>software</em> is Layer 7 (Application), while the underlying framework (like <code>.NET</code>) is Layer 4 (Transport, the backbone)!</p>
+
+        <div class="two-col">
+            <div class="box" style="border-color:#1e3a5f; background:#eff6ff;">
+                <h3 class="subsection" style="margin-top:0; color:#1e3a5f;">TCP (Transmission Control Protocol)</h3>
+                <ul>
+                    <li><strong>3-Way Handshake:</strong> SYN &rarr; SYN-ACK &rarr; ACK before data moves.</li>
+                    <li>Every request gets an <strong>acknowledgement / status code</strong> (e.g., Amazon's <strong><code>200 OK</code></strong>).</li>
+                    <li><strong>Reliable &amp; ordered</strong> &mdash; slightly <strong>slower</strong> due to handshakes &amp; ACKs.</li>
+                </ul>
+            </div>
+            <div class="box" style="border-color:#8c1c1c; background:#fff5f5;">
+                <h3 class="subsection" style="margin-top:0; color:#8c1c1c;">UDP (User Datagram Protocol)</h3>
+                <ul>
+                    <li><strong>"Fire and Forget":</strong> 1-directional send, <strong>NO confirmation / ACK</strong> from receiver!</li>
+                    <li><strong>Much faster</strong> (no waiting for responses).</li>
+                    <li><strong>Use Cases:</strong> <strong>Video calls</strong> (explains occasional network glitches!), <strong>live match streaming</strong>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 class="subsection">Modern Upgrade: QUIC (Built on Top of UDP!)</h3>
+        <div class="diagram">
+            <div class="node amber"><strong>UDP</strong><br><span class="small-note">(fast, no handshake)</span></div>
+            <div class="arrow">+</div>
+            <div class="node green"><strong>TCP Benefits</strong><br><span class="small-note">(reliability, ACKs, ordering)</span></div>
+            <div class="arrow">+</div>
+            <div class="node"><strong>Encryption &amp;<br>Multiplexing</strong></div>
+            <div class="arrow">=</div>
+            <div class="node red"><strong>QUIC</strong><br><span class="small-note">(No extra 2-3 RTT!)</span></div>
+        </div>
+        <p>TCP + TLS requires <strong>2&ndash;3 round trips</strong> (hi &rarr; hi &rarr; ACK) before real data even starts! <strong>QUIC</strong> runs on top of UDP to eliminate that extra connection setup overhead while keeping reliability, ordering, encryption, and multiplexing.</p>
+
+        <h2 class="section">6. Layer 3 (Network): IPv4 vs. IPv6</h2>
+        <p>Every packet sent across the internet carries both a <strong>Source IP</strong> (sender) and a <strong>Destination IP</strong> (receiver). Computers convert decimal octets (e.g., <code>192</code>) into <strong>binary (0s and 1s)</strong> to route packets.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:22%;">Feature</th>
+                    <th style="width:39%;">IPv4</th>
+                    <th style="width:39%;">IPv6</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Structure</strong></td>
+                    <td><strong>4 octets</strong> separated by <strong>3 dots</strong> (range <code>0&ndash;255</code>)</td>
+                    <td><strong>8 groups/octets</strong> <em>(standard: 128-bit hex)</em></td>
+                </tr>
+                <tr>
+                    <td><strong>Total Addresses</strong></td>
+                    <td><strong>4.3 billion</strong> unique devices</td>
+                    <td><strong>3.4 &times; 10<sup>38</sup></strong> unique devices (practically inexhaustible!)</td>
+                </tr>
+                <tr>
+                    <td><strong>Status</strong></td>
+                    <td><strong>Exhausted at end of 2011</strong> due to IoT boom</td>
+                    <td>Modern devices &amp; technologies run on IPv6</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 5 &bull; Network Protocols</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (SCALING TEASER & CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">7. Next Video Teaser &mdash; Why We Need Scaling (Lecture 6)</h2>
+        <div class="callout">
+            <div class="callout-title">Single-Threaded Server Math Problem</div>
+            <p>Suppose <strong>1 server</strong> handles <strong>1 request in <code>10 ms</code></strong> (single-threaded), and <strong>1,000 Facebook clients</strong> click simultaneously:</p>
+            <p class="center" style="font-size:16px; margin:4px 0;"><strong>1,000 requests &times; 10 ms = <span class="highlight">10,000 ms (10 seconds wait!)</span></strong></p>
+            <p class="small-note">(And if each took 10 seconds, you'd wait hours! Instructor uses this to motivate <strong>Vertical &amp; Horizontal Scaling</strong> in Lecture 6.)</p>
+        </div>
+
+        <h2 class="section">8. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Protocol / Layer</th>
+                    <th style="width:80%;">One-Line Summary &amp; Best Use Case</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>HTTP (L7)</strong></td><td>Plain request/response over TCP (not encrypted).</td></tr>
+                <tr><td><strong>HTTPS + TLS (L7)</strong></td><td>TCP + <strong>TLS secure tunnel</strong> + encrypted HTTP (stops eavesdropping).</td></tr>
+                <tr><td><strong>SSE (L7)</strong></td><td>1-way <strong>Server &rarr; Client</strong> push notifications.</td></tr>
+                <tr><td><strong>WebSocket (L7)</strong></td><td>Upgraded HTTP (<code>Upgrade</code> header) &rarr; persistent <strong>2-way full-duplex</strong> channel.</td></tr>
+                <tr><td><strong>gRPC (L7)</strong></td><td>Compressed headers, <strong>5&ndash;10&times; faster</strong> than REST, NOT human-readable &rarr; <strong>server-to-server</strong>.</td></tr>
+                <tr><td><strong>TCP (L4)</strong></td><td>3-way handshake, ACKs (<code>200 OK</code>), reliable &amp; ordered; slightly slower.</td></tr>
+                <tr><td><strong>UDP (L4)</strong></td><td>Fire-and-forget, no ACK, super fast &rarr; <strong>video calls &amp; live streaming</strong>.</td></tr>
+                <tr><td><strong>QUIC (L4)</strong></td><td>Built on UDP + TCP reliability + encryption + multiplexing; cuts handshake RTT!</td></tr>
+                <tr><td><strong>IPv4 vs IPv6 (L3)</strong></td><td><code>4.3B</code> (exhausted <strong>2011</strong>) vs <code>3.4 &times; 10<sup>38</sup></code> unique addresses.</td></tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>SSC / server-side event</code> &rarr; <strong>SSE (Server-Sent Events)</strong><br>
+                &bull; <code>quick</code> &rarr; <strong>QUIC</strong><br>
+                &bull; <code>sync</code> (handshake) &rarr; <strong>SYN</strong><br>
+                &bull; <code>destination ID</code> &rarr; <strong>Destination IP</strong><br>
+                &bull; <code>HTTP S</code> &rarr; <strong>HTTPS</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; River analogy speed: <strong>10 km/h</strong><br>
+                &bull; gRPC vs REST: <strong>5&ndash;10&times; faster</strong><br>
+                &bull; TCP HTTP status: <strong><code>200 OK</code></strong><br>
+                &bull; IPv4 limit: <strong>4.3 billion</strong> (exhausted <strong>2011</strong>)<br>
+                &bull; IPv6 limit: <strong>3.4 &times; 10<sup>38</sup></strong> addresses<br>
+                &bull; Scaling teaser: <strong>1,000 req &times; 10 ms = 10 s</strong>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 5 &bull; Network Protocols &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>

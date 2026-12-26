@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 6: Vertical vs Horizontal Scaling</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture5.html">Prev: Protocols</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 6 &mdash; Vertical Scaling vs Horizontal Scaling</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Vertical vs Horizontal Scaling</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 6 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecutre6.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. The Problem: College AI PDF Editor Project</h2>
+        <p>Scaling is a <strong>solution to a real problem</strong>. Imagine you're a college student building a final-year project: an <strong>AI-powered PDF Editor</strong> (using GPT / AI) that lets users <strong>summarize, edit, and merge PDFs online</strong>.</p>
+        <ul>
+            <li>Works great locally &rarr; now you deploy both frontend (client) and backend (PDF editor) on <strong>AWS</strong> so teachers can test it.</li>
+            <li>Because AI tokenization &amp; analysis is slow, ballpark stats per PDF request are: <strong><code>25 MB</code> RAM</strong> and <strong><code>10&ndash;15 seconds</code></strong> processing time.</li>
+            <li>Tight student budget &rarr; you buy the cheapest starter server: <strong>Small: AWS <code>t3.large</code>, <code>8 GB RAM</code>, <code>$60/month</code></strong>.</li>
+        </ul>
+
+        <h2 class="section">2. Whiteboard Diagram Part A &mdash; Vertical Scaling &amp; RAM Math</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 198" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="12" y="18" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c">Scaling:</text>
+
+                <!-- Left branch arrow: Scaling -> vertical / Horizontal -->
+                <text x="72" y="34" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Scaling</text>
+                <line x1="72" y1="38" x2="72" y2="112" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="68,108 72,116 76,108" fill="#1e3a5f"/>
+                <text x="72" y="132" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">vertical</text>
+                <line x1="60" y1="38" x2="28" y2="176" stroke="#2f6b3a" stroke-width="1.5" stroke-dasharray="4,2"/>
+                <polygon points="25,172 27,180 32,174" fill="#2f6b3a"/>
+                <text x="48" y="191" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a">&rarr; Horizontal</text>
+
+                <!-- Client (1000 req) -->
+                <text x="166" y="42" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1000 req</text>
+                <rect x="132" y="48" width="68" height="48" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="166" y="110" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Client</text>
+
+                <!-- 3 arrows to Server -->
+                <line x1="200" y1="60" x2="284" y2="54" stroke="#8c1c1c" stroke-width="1.5"/><polygon points="282,50 289,54 282,58" fill="#8c1c1c"/>
+                <line x1="200" y1="72" x2="284" y2="72" stroke="#8c1c1c" stroke-width="1.5"/><polygon points="282,68 289,72 282,76" fill="#8c1c1c"/>
+                <line x1="200" y1="84" x2="284" y2="90" stroke="#8c1c1c" stroke-width="1.5"/><polygon points="282,86 289,90 282,94" fill="#8c1c1c"/>
+
+                <!-- Server: PDF editor -->
+                <rect x="290" y="38" width="90" height="66" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <circle cx="335" cy="64" r="11" fill="#fff" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="335" y="92" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">PDF editor</text>
+                <text x="335" y="118" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Server</text>
+
+                <!-- Server stats -->
+                <text x="394" y="64" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="394" y="80" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a">10-15second</text>
+
+                <!-- Divider & exact whiteboard RAM math -->
+                <line x1="494" y1="36" x2="494" y2="98" stroke="#9ca3af" stroke-width="1.5"/>
+                <text x="510" y="54" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a">25 MB * 20  = 500 MB</text>
+                <text x="510" y="74" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">25 MB * 300 = 7.5 GB</text>
+                <text x="510" y="94" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">1000 * 25 MB = 25GB (1200 max)</text>
+
+                <!-- 3 AWS Server Tiers (exact from whiteboard) -->
+                <rect x="132" y="132" width="168" height="58" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="142" y="148" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#2f6b3a">Small: AWS t3.large</text>
+                <text x="142" y="164" font-family="Courier New, monospace" font-size="10" fill="#1e3a5f">RAM: 8GB</text>
+                <text x="142" y="180" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a">Price: $60/month</text>
+
+                <rect x="314" y="132" width="194" height="58" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="324" y="148" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">Medium: AWS Medium Server</text>
+                <text x="324" y="164" font-family="Courier New, monospace" font-size="10" fill="#1e3a5f">RAM: 32GB</text>
+                <text x="324" y="180" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a">Price: $280/month</text>
+
+                <rect x="522" y="132" width="206" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="532" y="148" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c">Large: AWS Large Server</text>
+                <text x="532" y="164" font-family="Courier New, monospace" font-size="10" fill="#8c1c1c">RAM: 128GB * 80% = 100GB</text>
+                <text x="532" y="180" font-family="Courier New, monospace" font-size="10" fill="#7a2e2e">Price: $1100/month</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">How Traffic Breaks the Starter Server</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Audience Stage</th>
+                    <th style="width:24%;">RAM Calculation</th>
+                    <th style="width:52%;">What Happens on 8 GB Starter Server</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>20 Professors</strong></td>
+                    <td><code>25 MB &times; 20 = 500 MB</code></td>
+                    <td>Way below 8 GB &mdash; fast, smooth, everyone happy! <em>(Transcript briefly says 5 GB in one line; actual spec is 8 GB.)</em></td>
+                </tr>
+                <tr>
+                    <td><strong>300 CS Students</strong></td>
+                    <td><code>25 MB &times; 300 = 7.5 GB</code></td>
+                    <td>Hits threshold! Some upload <strong>&gt;100 MB PDFs</strong> taking 15&ndash;20s+ &rarr; <strong>timeouts &amp; severe slowdown!</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>1,000 College Users</strong></td>
+                    <td><code>25 MB &times; 1,000 = 25 GB</code></td>
+                    <td>Impossible on 8 GB! Senior recommends upgrading to <strong>Medium Server (32 GB, $280/mo)</strong>.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout">
+            <div class="callout-title">Important Production Rule: The 70&ndash;80% Capacity Convention!</div>
+            <p>Even if a server has <strong>128 GB RAM</strong>, we only plan for <strong>70&ndash;80% utilization</strong> (<code>128 GB &times; 80% = ~100 GB</code>). Why? Leave headroom for sudden traffic spikes, huge file uploads, infinite loops, or exceptions so the server can recover safely!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 6 &bull; Vertical vs Horizontal Scaling</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Limitations of Vertical Scaling (Scaling UP)</h2>
+        <p><strong>Vertical Scaling</strong> = upgrading a single server's hardware (Small 8 GB &rarr; Medium 32 GB &rarr; Large 128 GB). It's the brute-force first fix, but it has <strong>3 major limits</strong>:</p>
+        <ol>
+            <li><strong>Hard Hardware Ceiling:</strong> Medium server hits ~<strong><code>1,200 req/sec (or users)</code></strong> max. Even the largest AWS server (128 GB) is very expensive (<strong><code>$1,100/mo</code></strong>) and still has a finite upper bound &mdash; infinite CPU/RAM/GPU does not exist!</li>
+            <li><strong>Single Point of Failure (SPOF):</strong> Your entire app runs on <strong>1 server</strong>. If a user uploads a <strong>malicious file</strong> or the server crashes/restarts &rarr; <strong>100% of your app goes down!</strong></li>
+            <li><strong>Not Built for Global Scale:</strong> Fine for a small/handful user base, <em>not</em> for millions of global users.</li>
+        </ol>
+
+        <h2 class="section">4. Whiteboard Diagram Part B &mdash; Horizontal Scaling &amp; Load Balancer</h2>
+        <p><strong>Horizontal Scaling (Scaling OUT):</strong> Instead of making 1 server bigger, deploy the <strong>same application across multiple servers</strong> (each with its own CPU/GPU/RAM, e.g., 32 GB each). Note: app code itself hasn't changed (still 25 MB, 10&ndash;15s) &mdash; only how we distribute load!</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 268" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- DNS note on bottom left -->
+                <text x="16" y="218" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">DNS(domain) -&gt; IP</text>
+                <text x="16" y="236" font-family="Kalam, cursive" font-size="10.5" fill="#4a5f7a">(Maps 1 domain &rarr; 1 LB IP!)</text>
+
+                <!-- Client 1000 req -->
+                <text x="106" y="106" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1000 req</text>
+                <rect x="68" y="114" width="76" height="54" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="106" y="184" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Client</text>
+
+                <!-- Arrow Client -> LB -->
+                <line x1="144" y1="141" x2="218" y2="141" stroke="#8c1c1c" stroke-width="2.2"/>
+                <polygon points="216,136 225,141 216,146" fill="#8c1c1c"/>
+
+                <!-- Load Balancer tall box -->
+                <rect x="226" y="54" width="84" height="172" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="2.2"/>
+                <text x="268" y="136" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Load</text>
+                <text x="268" y="152" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Balancer</text>
+                <text x="268" y="246" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Load Balancer</text>
+
+                <!-- 4 Arrows LB -> 4 PDF editor servers -->
+                <line x1="310" y1="84" x2="394" y2="38" stroke="#2f6b3a" stroke-width="1.8"/><polygon points="390,35 398,36 394,43" fill="#2f6b3a"/>
+                <line x1="310" y1="118" x2="394" y2="98" stroke="#2f6b3a" stroke-width="1.8"/><polygon points="390,94 398,97 392,102" fill="#2f6b3a"/>
+                <line x1="310" y1="158" x2="394" y2="164" stroke="#2f6b3a" stroke-width="1.8"/><polygon points="391,159 398,164 391,168" fill="#2f6b3a"/>
+                <line x1="310" y1="194" x2="394" y2="226" stroke="#2f6b3a" stroke-width="1.8"/><polygon points="392,221 398,228 389,229" fill="#2f6b3a"/>
+
+                <!-- Server 1 -->
+                <rect x="400" y="10" width="90" height="54" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <circle cx="445" cy="30" r="9" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="445" y="54" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="502" y="28" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="502" y="42" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">10-15second</text>
+                <text x="582" y="42" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c">198.169.0.1</text>
+                <!-- 80% overflow arrow -->
+                <line x1="490" y1="18" x2="544" y2="8" stroke="#8c1c1c" stroke-width="1.4"/><polygon points="541,5 548,7 542,12" fill="#8c1c1c"/>
+                <text x="554" y="13" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c">80%</text>
+
+                <!-- Server 2 -->
+                <rect x="400" y="74" width="90" height="54" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <circle cx="445" cy="94" r="9" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="445" y="118" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="502" y="92" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="502" y="106" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">10-15second</text>
+                <text x="502" y="120" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c">198.169.0.2</text>
+                <line x1="490" y1="84" x2="544" y2="74" stroke="#8c1c1c" stroke-width="1.4"/><polygon points="541,71 548,73 542,78" fill="#8c1c1c"/>
+                <text x="554" y="79" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c">80%</text>
+                <text x="445" y="138" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a" text-anchor="middle">Server</text>
+
+                <!-- Server 3 -->
+                <rect x="400" y="142" width="90" height="52" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <circle cx="445" cy="161" r="9" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="445" y="185" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="502" y="162" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="502" y="176" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">10-15second</text>
+
+                <!-- Server 4 -->
+                <rect x="400" y="204" width="90" height="52" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <circle cx="445" cy="223" r="9" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="445" y="247" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="502" y="232" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">25 MB</text>
+
+                <!-- Right user count badges -->
+                <rect x="630" y="96" width="98" height="24" rx="4" fill="#eff6ff" stroke="#1e3a5f"/>
+                <text x="679" y="112" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1200 user</text>
+                <rect x="630" y="128" width="98" height="24" rx="4" fill="#f2fbf4" stroke="#2f6b3a"/>
+                <text x="679" y="144" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">2000 user</text>
+            </svg>
+        </div>
+
+        <div class="callout blue">
+            <div class="callout-title">New Problem Created by Horizontal Scaling &rarr; Enter the Load Balancer!</div>
+            <p>Each new server gets its own <strong>different IP address</strong> (<code>198.169.0.1</code>, <code>198.169.0.2</code>, &hellip;). Yet <strong>DNS maps 1 domain name to 1 IP!</strong> Clients can't hit 4 different IPs. Solution: put a <span class="highlight">Load Balancer</span> ("black box") in front &mdash; DNS points to the Load Balancer's single IP, and the Load Balancer routes traffic across all backend servers!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 6 &bull; Vertical vs Horizontal Scaling</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 (COMPARISON & CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">5. Vertical vs. Horizontal Scaling &mdash; Side-by-Side</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Dimension</th>
+                    <th style="width:38%;">Vertical Scaling (Scale UP)</th>
+                    <th style="width:38%;">Horizontal Scaling (Scale OUT)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Core Idea</strong></td>
+                    <td>Bigger machine (8 GB &rarr; 32 GB &rarr; 128 GB RAM).</td>
+                    <td>More machines (replicate app on Server 1, 2, 3, 4&hellip;).</td>
+                </tr>
+                <tr>
+                    <td><strong>Scaling Limit</strong></td>
+                    <td><span class="highlight">Hard hardware ceiling</span> (finite CPU/RAM/GPU).</td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">Virtually unlimited</span> &mdash; add servers as needed (1,200 &rarr; 2,000+ users).</td>
+                </tr>
+                <tr>
+                    <td><strong>Single Point of Failure</strong></td>
+                    <td><span class="highlight">YES!</span> 1 malicious file/crash takes whole app down.</td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">NO!</span> If 1 server dies, 3 others keep serving.</td>
+                </tr>
+                <tr>
+                    <td><strong>IP / DNS Setup</strong></td>
+                    <td>Simple &mdash; 1 static server IP.</td>
+                    <td>Needs a <strong>Load Balancer</strong> (1 domain &rarr; LB IP &rarr; N servers).</td>
+                </tr>
+                <tr>
+                    <td><strong>Best For</strong></td>
+                    <td>Small/medium apps, quick prototype fix.</td>
+                    <td>Global apps with millions of requests &amp; high availability.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video Teaser &mdash; Lecture 7: Load Balancer</div>
+            <p>How does the <strong>Load Balancer</strong> actually work internally? What algorithms decide which server gets each request (<strong>Round Robin, Least Connections, IP Hash</strong>)? Covered next in <strong>Lecture 7</strong>!</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>vertical scheme</code> &rarr; <strong>Vertical Scaling</strong><br>
+                &bull; <code>20 processor</code> &rarr; <strong>20 professors</strong><br>
+                &bull; <code>compelling</code> &rarr; <strong>complaining</strong><br>
+                &bull; <code>STS</code> &rarr; <strong>servers / instances</strong><br>
+                &bull; <code>load balance</code> &rarr; <strong>Load Balancer</strong><br>
+                &bull; <code>intervertical</code> &rarr; <strong>vertical</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Exact Numbers &amp; AWS Specs:</strong><br>
+                &bull; Per request: <strong>25 MB RAM</strong>, <strong>10&ndash;15 sec</strong><br>
+                &bull; Small: <strong><code>t3.large</code>, 8 GB, $60/mo</strong><br>
+                &bull; Medium: <strong>32 GB, $280/mo</strong> (~1,200 req/s)<br>
+                &bull; Large: <strong>128 GB &times; 80% = 100 GB, $1,100/mo</strong><br>
+                &bull; IPs: <strong><code>198.169.0.1</code>, <code>198.169.0.2</code></strong><br>
+                &bull; Users: <strong>20 &rarr; 300 &rarr; 1,000 &rarr; 1,200 &rarr; 2,000</strong>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 6 &bull; Vertical vs Horizontal Scaling &bull; Cheat Sheet</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+</body>
+
+</html>

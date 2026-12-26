@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 3: What is DNS? (Domain Name System)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture2.html">Prev: Client&ndash;Server</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 3 &mdash; What is DNS? Domain Name System Explained</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">DNS &mdash; Domain Name System</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 3 &mdash; InterviewWithBunny &bull; Complete notes from <code>chapter3.txt</code></div>
+
+        <h2 class="section">1. Recap &amp; Why DNS Exists</h2>
+        <p>In <a href="lecture2.html" style="color:#8c1c1c; font-weight:700;">Lecture 2</a>, we introduced DNS as the <strong>waiter</strong> in the restaurant analogy &mdash; sending Chinese orders to the Chinese cook and Italian orders to the Italian cook. Now we look <strong>inside DNS</strong>!</p>
+        <ul>
+            <li>Requests for <code>www.facebook.com</code> must land on the <strong>Facebook backend server</strong> &mdash; <em>never</em> on Amazon's or Google's server.</li>
+            <li>Requests for <code>www.amazon.com</code> must land on the <strong>Amazon backend server</strong>.</li>
+            <li>Every device/server connected to the internet has a <strong>unique address</strong> &mdash; just like every location on Earth has a unique address &mdash; called its <span class="highlight">IP Address (Internet Protocol)</span>.</li>
+        </ul>
+
+        <div class="diagram">
+            <div class="node">Human-Friendly Domain<br><strong><code>facebook.com</code></strong></div>
+            <div class="arrow">&rarr; DNS &rarr;</div>
+            <div class="node red">Machine IP Address<br><strong><code>e.g. 157.240.x.x</code></strong></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green">Correct Server<br><strong>(Facebook, not Amazon!)</strong></div>
+        </div>
+        <p class="small-note center">We visit thousands of websites &mdash; humans cannot memorize numeric IP addresses for all of them. DNS translates friendly domain names into IP addresses!</p>
+
+        <h2 class="section">2. IP Addresses: IPv4 vs. IPv6 (High-Level)</h2>
+        <div class="two-col">
+            <div class="box" style="border-color:#1e3a5f; background:#eff6ff;">
+                <h3 class="subsection" style="margin-top:0; color:#1e3a5f;">IPv4 (Version 4)</h3>
+                <p><strong>32-bit address</strong> made of <strong>4 octets</strong> (each octet = <strong>8 bits</strong>, range <strong><code>0 &ndash; 255</code></strong>).</p>
+                <div class="diagram" style="margin:6px 0 2px 0;">
+                    <div class="node"><code>192</code><br><span class="small-note">8 bits</span></div>
+                    <div class="arrow">.</div>
+                    <div class="node"><code>168</code><br><span class="small-note">8 bits</span></div>
+                    <div class="arrow">.</div>
+                    <div class="node"><code>1</code><br><span class="small-note">8 bits</span></div>
+                    <div class="arrow">.</div>
+                    <div class="node"><code>1</code><br><span class="small-note">8 bits</span></div>
+                </div>
+                <p class="small-note">Total = 4 &times; 8 = <strong>32 bits</strong>. Limited combinations &rarr; running out with massive internet &amp; <strong>IoT device</strong> growth!</p>
+            </div>
+            <div class="box" style="border-color:#2f6b3a; background:#f2fbf4;">
+                <h3 class="subsection" style="margin-top:0; color:#2f6b3a;">IPv6 (Version 6)</h3>
+                <p>Created to generate <strong>vastly more unique IP addresses</strong> so every growing internet &amp; IoT device gets a unique ID.</p>
+                <p class="small-note" style="margin-top:4px;"><strong>Transcript note:</strong> Instructor casually said "6 octets" for IPv6 (keep in mind for interviews: standard <strong>IPv6</strong> is actually <strong>128 bits</strong> &mdash; 8 groups of 4 hex digits separated by colons, e.g., <code>2001:0db8::1</code>).</p>
+            </div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Interview Reality Check</div>
+            <p>Just saying <em>"DNS converts a domain name to an IP address"</em> is <strong>NOT enough!</strong> Interviewers will ask <strong>HOW the mapping is stored and resolved step by step</strong> behind the scenes. Let's learn the complete flow with the instructor's Tech Park analogy!</p>
+        </div>
+
+        <p class="small-note"><em>(Instructor also mentions bookmarking his free website containing his System Design, LLD, and 15&ndash;16 video Graph playlist.)</em></p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 3 &bull; DNS (Domain Name System)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Deep Dive: The Tech Park Analogy &harr; Real DNS Resolution</h2>
+        <p><strong>Goal:</strong> You arrive at a huge Tech Park wanting to meet the instructor. You only know two things: his <strong>name</strong> and that he works in the <strong>Security team at Microsoft</strong>. Here is the exact step-by-step chain mapped to real DNS components:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 272" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Row 1: Browser -> Recursive Resolver -> Root Name Server -->
+                <rect x="14" y="14" width="212" height="68" rx="7" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="120" y="34" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1. Browser Cache</text>
+                <text x="120" y="51" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Security Gate &amp; Diary</text>
+                <text x="120" y="69" font-family="Kalam, cursive" font-size="10.5" fill="#1e3a5f" text-anchor="middle">(Chrome / Edge local cache)</text>
+
+                <line x1="226" y1="48" x2="262" y2="48" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="260,43 268,48 260,53" fill="#8c1c1c"/>
+                <text x="247" y="40" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">miss</text>
+
+                <rect x="268" y="14" width="212" height="68" rx="7" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="374" y="34" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">2. Recursive Resolver</text>
+                <text x="374" y="51" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">Tech Park Receptionist</text>
+                <text x="374" y="69" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">(Normally lives at your ISP!)</text>
+
+                <line x1="480" y1="48" x2="516" y2="48" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="514,43 522,48 514,53" fill="#8c1c1c"/>
+                <text x="501" y="40" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">ask</text>
+
+                <rect x="522" y="14" width="204" height="68" rx="7" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+                <text x="624" y="34" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">3. Root Name Server</text>
+                <text x="624" y="51" font-family="Kalam, cursive" font-size="11" fill="#92400e" text-anchor="middle">Building Register</text>
+                <text x="624" y="69" font-family="Kalam, cursive" font-size="10" fill="#4a5f7a" text-anchor="middle">Google=Blk C | MSFT=Blk A</text>
+
+                <!-- Arrow down from 3 to 4 -->
+                <path d="M 624 82 L 624 104 L 494 104 L 494 118" fill="none" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="490,115 494,122 498,115" fill="#8c1c1c"/>
+                <text x="558" y="99" font-family="Kalam, cursive" font-size="10" fill="#8c1c1c" text-anchor="middle">returns TLD address ("Block A")</text>
+
+                <!-- Row 2: Authoritative <- TLD -->
+                <rect x="380" y="122" width="228" height="68" rx="7" fill="#e0eefc" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="494" y="142" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">4. TLD Name Server</text>
+                <text x="494" y="159" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Block A Receptionist (MSFT)</text>
+                <text x="494" y="177" font-family="Kalam, cursive" font-size="10" fill="#1e3a5f" text-anchor="middle">Security=5th fl | Copilot=7th fl</text>
+
+                <line x1="380" y1="156" x2="328" y2="156" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="330,151 322,156 330,161" fill="#8c1c1c"/>
+                <text x="354" y="147" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">5th fl</text>
+
+                <rect x="82" y="122" width="240" height="68" rx="7" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2.2"/>
+                <text x="202" y="142" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">5. Authoritative Name Server</text>
+                <text x="202" y="159" font-family="Kalam, cursive" font-size="11" fill="#2f6b3a" text-anchor="middle">5th Floor Receptionist</text>
+                <text x="202" y="177" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Exact Desk #761 = IP Address!</text>
+
+                <!-- Return Caching Loop at bottom -->
+                <rect x="82" y="210" width="526" height="48" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.8" stroke-dasharray="5,3"/>
+                <text x="345" y="230" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">IP Returned &rarr; Cached at Resolver (ISP) &amp; Browser Cache!</text>
+                <text x="345" y="248" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">Next time you visit facebook.com, skip steps 3&ndash;5 completely! (Target latency: 100&ndash;200 ms max)</text>
+
+                <line x1="202" y1="190" x2="202" y2="208" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="198,204 202,211 206,204" fill="#2f6b3a"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">What Each DNS Server Returns (Step-by-Step Table)</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">DNS Component</th>
+                    <th style="width:24%;">Analogy</th>
+                    <th style="width:52%;">What It Checks / Returns</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Local Browser Cache</strong></td>
+                    <td>Security Gate &amp; Diary</td>
+                    <td>Checks local cache for URL&rarr;IP mapping. Hit = instant return!</td>
+                </tr>
+                <tr>
+                    <td><strong>Recursive Resolver (ISP)</strong></td>
+                    <td>Tech Park Receptionist</td>
+                    <td>First external stop (at your ISP). Checks ISP cache; if miss, queries Root &rarr; TLD &rarr; Authoritative, then caches IP.</td>
+                </tr>
+                <tr>
+                    <td><strong>Root Name Server</strong></td>
+                    <td>Building Register</td>
+                    <td>Doesn't know final IP; returns address of the right <strong>TLD Name Server</strong> (e.g., Block A for Microsoft, Block C for Google).</td>
+                </tr>
+                <tr>
+                    <td><strong>TLD Name Server</strong><br><span class="small-note">(Top-Level Domain)</span></td>
+                    <td>Block A Receptionist</td>
+                    <td>Handles domain extensions (<code>.com</code>, etc.); returns the right <strong>Authoritative Name Server</strong> (e.g., 5th floor = Security vs 7th floor = Copilot).</td>
+                </tr>
+                <tr>
+                    <td><strong>Authoritative Name Server</strong></td>
+                    <td>5th Floor Receptionist</td>
+                    <td>Holds the exact record &rarr; returns the final <strong>IP Address</strong> (Desk #<strong>761</strong>)!</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Key Developer Takeaway</div>
+            <p><strong>Developers do NOT write DNS lookup code in their apps!</strong> DNS resolution is handled automatically by the <strong>web browser</strong> and your <strong>ISP's recursive resolver</strong>. Because every URL must load in milliseconds, DNS must finish in <strong>~100&ndash;200 ms max</strong> &mdash; heavy <strong>caching</strong> makes this possible!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 3 &bull; DNS (Domain Name System)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">4. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%;">Concept</th>
+                    <th style="width:74%;">One-Line Summary</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>DNS</strong></td><td>Maps human-friendly domain names (<code>facebook.com</code>) to unique server <strong>IP addresses</strong>.</td></tr>
+                <tr><td><strong>IPv4</strong></td><td>32-bit address, 4 octets (8 bits each, <code>0&ndash;255</code>). Limited space with IoT growth.</td></tr>
+                <tr><td><strong>IPv6</strong></td><td>Huge address space for growing internet &amp; IoT devices <em>(standard: 128-bit hex)</em>.</td></tr>
+                <tr><td><strong>Lookup Chain</strong></td><td>Browser Cache &rarr; Recursive Resolver (ISP) &rarr; Root &rarr; TLD &rarr; Authoritative &rarr; IP!</td></tr>
+                <tr><td><strong>Caching</strong></td><td>IP saved in ISP resolver &amp; browser cache so future requests skip steps 3&ndash;5.</td></tr>
+                <tr><td><strong>Latency Budget</strong></td><td><strong>100&ndash;200 ms max</strong> for DNS resolution on first visit.</td></tr>
+                <tr><td><strong>Who Runs DNS?</strong></td><td>The <strong>web browser + ISP</strong> &mdash; not your application code.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="callout blue">
+            <div class="callout-title">Next Video Teaser &mdash; Networking, OSI &amp; HTTP/HTTPS</div>
+            <p>Now that the client has the server's <strong>IP address</strong>, how does it actually request data from the server? Using protocols like <strong>HTTP / HTTPS</strong>! Coming up next: <strong>OSI Model &amp; Network Protocols</strong> (how connections are established and which protocol to use when).</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>www.fas.com / www.mazon.com</code> &rarr; <strong>facebook.com / amazon.com</strong><br>
+                &bull; <code>octed / IPB4</code> &rarr; <strong>octet / IPv4</strong><br>
+                &bull; <code>root name space / authorative</code> &rarr; <strong>Root / Authoritative Name Server</strong><br>
+                &bull; <code>age</code> &rarr; <strong>Edge browser</strong> &bull; <code>dick/dex number</code> &rarr; <strong>desk number</strong><br>
+                &bull; <code>take part</code> &rarr; <strong>tech park</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Numbers &amp; Details:</strong><br>
+                &bull; IPv4 size: <strong>32 bits</strong> (4 &times; 8-bit octets, <strong>0&ndash;255</strong>)<br>
+                &bull; Tech park analogy: <strong>Microsoft (Block A, 5th fl Security, Desk 761)</strong>, <strong>Google (Block C)</strong>, <strong>Copilot (7th fl)</strong><br>
+                &bull; Max DNS latency: <strong>100&ndash;200 ms</strong><br>
+                &bull; <em>(No whiteboard image attached for Lecture 3; custom SVGs drawn.)</em>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 3 &bull; DNS (Domain Name System) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+</body>
+
+</html>

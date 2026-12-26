@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 4: OSI Model &amp; Networking</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture3.html">Prev: DNS</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 4 &mdash; OSI Model Explained for System Design</span>
+            &nbsp;|&nbsp;
+            <a href="lecture5.html">Next: Protocols &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">OSI Model Explained</div>
+        <div class="topic-sub">Network Protocols &bull; How clients, servers, and services actually talk to each other across the internet</div>
+
+        <h2 class="section">1. Recap &amp; Why We Need Network Protocols</h2>
+        <p>So far we know: <strong>Client</strong>, <strong>Server</strong>, <strong>IP Address</strong> (unique machine identifier), and <strong>DNS</strong> (resolving domain name &rarr; IP). Now how do Client &amp; Server actually talk?</p>
+        <ul>
+            <li><strong>Human Analogy:</strong> You speak differently to a <strong>friend</strong>, a <strong>manager</strong>, and an <strong>unknown person</strong> (different rules &amp; languages).</li>
+            <li><strong>Internet Reality:</strong> Devices run different OSes (<strong>iOS</strong>, <strong>Windows</strong>, etc.) and software architectures. Standardized rules called <span class="highlight">Protocols</span> let every device speak the same language across the internet.</li>
+        </ul>
+
+        <h2 class="section">2. Whiteboard Diagram &mdash; Client/Server, OSI Pyramid &amp; TCP/IP</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 218" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Left: client -> server (198.169.0.1) Protocol -->
+                <text x="12" y="18" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c">Network Protocols</text>
+                <rect x="14" y="64" width="66" height="46" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="47" y="91" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">client</text>
+                <line x1="80" y1="87" x2="146" y2="87" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="144,82 152,87 144,92" fill="#8c1c1c"/>
+                <rect x="152" y="64" width="70" height="46" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="187" y="91" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">server</text>
+                <text x="187" y="126" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a" text-anchor="middle">198.169.0.1</text>
+                <text x="116" y="146" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Protocol</text>
+
+                <!-- Center: 7-Layer OSI Pyramid -->
+                <text x="358" y="18" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">OSI Model (Open Systems Interconnection)</text>
+                <rect x="304" y="28" width="108" height="23" rx="6" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="358" y="44" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application &#9733;</text>
+                <rect x="294" y="53" width="128" height="23" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="358" y="69" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">Presentation</text>
+                <rect x="284" y="78" width="148" height="23" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="358" y="94" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">Session</text>
+                <rect x="274" y="103" width="168" height="23" rx="6" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="358" y="119" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Transport &#9733;</text>
+                <rect x="264" y="128" width="188" height="23" rx="6" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="358" y="144" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Network &#9733;</text>
+                <rect x="254" y="153" width="208" height="23" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="358" y="169" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">Data Link</text>
+                <rect x="244" y="178" width="228" height="23" rx="6" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.5"/>
+                <text x="358" y="194" font-family="Courier New, monospace" font-size="10.5" fill="#4b5563" text-anchor="middle">Physical</text>
+
+                <!-- Right: OSI MODEL vs TCP/IP MODEL (exact blue pills from whiteboard) -->
+                <text x="530" y="28" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">OSI MODEL</text>
+                <rect x="490" y="34" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="47" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">APPLICATION</text>
+                <rect x="490" y="57" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="70" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">PRESENTATION</text>
+                <rect x="490" y="80" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="93" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">SESSION</text>
+                <rect x="490" y="103" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="116" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">TRANSPORT</text>
+                <rect x="490" y="126" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="139" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">NETWORK</text>
+                <rect x="490" y="149" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="162" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">DATA LINK</text>
+                <rect x="490" y="172" width="80" height="19" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="530" y="185" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">PHYSICAL</text>
+
+                <text x="598" y="114" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">VS</text>
+
+                <text x="674" y="42" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">TCP/IP MODEL</text>
+                <rect x="626" y="50" width="96" height="24" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="674" y="65" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">APPLICATION LAYER</text>
+                <rect x="626" y="80" width="96" height="24" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="674" y="95" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">TRANSPORT LAYER</text>
+                <rect x="626" y="110" width="96" height="24" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="674" y="125" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">INTERNET LAYER</text>
+                <rect x="626" y="140" width="96" height="24" rx="3" fill="#b7d4ec" stroke="#1e3a5f" stroke-width="1"/><text x="674" y="155" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f" text-anchor="middle">NETWORK ACCESS</text>
+                <text x="674" y="182" font-family="Kalam, cursive" font-size="9.5" fill="#4a5f7a" text-anchor="middle">(4 layers in real life!)</text>
+            </svg>
+        </div>
+        <p class="small-note center"><strong>&#9733; Starred layers (Application L7, Transport L4, Network L3)</strong> are the 3 layers System Design interviewers ask about! <em>(Note: on the whiteboard sketch, the blue TCP/IP stack was drawn inverted and Session placed at the bottom &mdash; shown in standard top-to-bottom order above for accuracy.)</em></p>
+
+        <div class="callout blue">
+            <div class="callout-title">How Deep Should You Know OSI? (You're NOT a Network Engineer!)</div>
+            <p>We don't need every low-level packet detail. Knowing the analogy, terminology, and when to pick protocols at <strong>L7, L4, and L3</strong> is enough for any System Design interview.</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 4 &bull; OSI Model</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Complete Analogy Walkthrough: Layers 7, 6, 5 &amp; 4</h2>
+        <div class="box center">
+            <p><strong>Whiteboard Scenario:</strong> You live in <strong>Bangalore</strong>. Your sister <strong>Priya</strong>'s birthday is next week and she lives in <strong>Kolkata</strong>. You decide to send her a <strong>silk saree</strong> as a gift.</p>
+        </div>
+
+        <h3 class="subsection">Layer 7 &mdash; Application (What you actually want to do)</h3>
+        <ul>
+            <li>You sit down and decide: <em>"I'll send Priya a silk saree for her birthday, along with a handwritten card."</em></li>
+            <li><strong>In networking:</strong> You opening <strong>Google Chrome</strong> and clicking <strong><code>youtube.com</code></strong> (or liking a post).</li>
+            <li><strong>Interview protocols:</strong> <span class="highlight">HTTP, HTTPS, WebSocket, gRPC</span>.</li>
+        </ul>
+
+        <h3 class="subsection">Layer 6 &mdash; Presentation (How to format it properly)</h3>
+        <p>Now you actually prepare the package &mdash; exact 5 steps from whiteboard &amp; transcript:</p>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:36%;">Gift Packing Step</th>
+                    <th style="width:24%;">Networking Step</th>
+                    <th style="width:40%;">Real Tech (from Whiteboard)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Write card in <strong>Marathi / Bengali</strong> (her language)</td><td><strong>Translation / Formatting</strong></td><td>Readable format both sides agree on</td></tr>
+                <tr><td>Fold saree neatly &amp; wrap in <strong>tissue paper</strong></td><td><strong>Encoding</strong></td><td><strong><code>UTF-8</code></strong></td></tr>
+                <tr><td>Put it in a <strong>gift box &amp; seal it</strong></td><td><strong>Standard Format</strong></td><td>Standardized message structure</td></tr>
+                <tr><td>Add <strong>bubble wrap</strong> if fragile</td><td><strong>Protection / Compression</strong></td><td><strong><code>gzip</code></strong></td></tr>
+                <tr><td>Write a <strong>secret message</strong> only she understands</td><td><strong>Encryption</strong></td><td><strong><code>TLS</code></strong></td></tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Layer 5 &mdash; Session (Booking with the courier company)</h3>
+        <p>You walk into a <strong>Blue Dart</strong> (or <strong>Delhivery</strong>) office:</p>
+        <ul>
+            <li>Give <strong>your details (FROM)</strong> and <strong>her details (TO)</strong> &mdash; so if misplaced, it can be returned to you.</li>
+            <li>They open a booking and give you a <strong>tracking number (<code>AWB</code>)</strong>.</li>
+            <li>This "relationship" stays active until the parcel is <strong>delivered or returned</strong>. If something fails, you call back referencing this tracking number.</li>
+            <li><strong>In networking:</strong> A session is established &mdash; <span class="highlight">login state, cookies, session IDs</span>. Long vs. short connections; conversation context is maintained until you log out!</li>
+        </ul>
+
+        <h3 class="subsection">Layer 4 &mdash; Transport (Choosing delivery type)</h3>
+        <p>Blue Dart asks: <em>"How do you want it delivered?"</em> &mdash; <strong>Reliability vs. Speed:</strong></p>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:28%;">Blue Dart Option</th>
+                    <th style="width:52%;">Exact Whiteboard Behavior</th>
+                    <th style="width:20%;">Protocol</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Premium Express + Signature required + Insurance</strong></td>
+                    <td>Tracked at every step. Signature taken. If undelivered, <strong>retried automatically</strong>. Slower, but <strong>guaranteed</strong>.</td>
+                    <td><strong style="color:#2f6b3a;">TCP</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>Standard surface mail, no tracking</strong></td>
+                    <td>Cheaper, faster to drop off. If it gets lost in transit &mdash; <strong>too bad!</strong></td>
+                    <td><strong style="color:#8c1c1c;">UDP</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        <p class="small-note"><strong>Interview Tip:</strong> If you choose UDP over TCP, always explain the pros/cons and <em>why</em> speed beats reliability! Also know <strong>QUIC</strong> lives at Layer 4.</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 4 &bull; OSI Model</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">4. Complete Analogy Walkthrough: Layers 3, 2 &amp; 1</h2>
+
+        <h3 class="subsection">Layer 3 &mdash; Network (The full address with PIN code)</h3>
+        <div class="box">
+            <p style="font-family:'Courier New',monospace; font-size:12.5px;"><strong>Exact Whiteboard Address:</strong> &nbsp;<code>Sunshine Apartments, Flat 304, DumDum, Kolkata - 700028</code></p>
+        </div>
+        <ul>
+            <li>At the courier (e.g., <strong>DTDC</strong>), you specify sender address (Point A) and receiver address (Point B).</li>
+            <li><strong>In networking:</strong> The <strong>IP address is your PIN code!</strong> Routers move packets between cities (networks) using <strong>only the IP</strong>. They don't care about the application or which specific app should receive it.</li>
+        </ul>
+
+        <h3 class="subsection">Layer 2 &mdash; Data Link (The local delivery boy in Kolkata)</h3>
+        <p>The package reaches <strong>Kolkata's post office</strong>. Now the local delivery boy takes over:</p>
+        <ul>
+            <li>He <strong>doesn't know Bangalore</strong>. He doesn't know other cities.</li>
+            <li>He <strong>only knows Kolkata's streets</strong>.</li>
+            <li>He looks at <em>"Sunshine Apartments, Flat 304"</em> and thinks: <em>"Oh, that's the building two lanes after the market!"</em></li>
+            <li>He has his local route memory &mdash; like a <span class="highlight">MAC address book</span> of nearby buildings.</li>
+            <li><strong>In networking:</strong> This is <strong><code>Ethernet / Wi-Fi</code></strong>. The router in your house uses <strong>MAC addresses</strong> to deliver packets to your specific laptop inside your local network (doesn't know or care about anything outside your home).</li>
+        </ul>
+
+        <h3 class="subsection">Layer 1 &mdash; Physical (The actual vehicle carrying the package)</h3>
+        <div class="diagram">
+            <div class="node"><strong>&#9992;&#65039; Flight</strong><br>Bangalore airport<br>&rarr; Kolkata airport</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node amber"><strong>&#128666; Truck</strong><br>Kolkata airport<br>&rarr; Dumdum sorting hub</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green"><strong>&#128757; Scooter</strong><br>Sorting hub<br>&rarr; Sunshine Apartments</div>
+        </div>
+        <ul>
+            <li>These are the actual physical things moving your data &mdash; <strong>fuel, wheels, engines</strong>.</li>
+            <li><strong>In networking:</strong> <strong>Fiber optic cables, copper wires, LAN cables, Wi-Fi radio waves, undersea cables</strong> &mdash; the actual physical medium carrying <strong><code>0s and 1s</code></strong>!</li>
+        </ul>
+
+        <h2 class="section">5. The ONLY 3 Layers You Need for System Design Interviews</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:16%;">OSI Level</th>
+                    <th style="width:26%;">Layer Name</th>
+                    <th style="width:58%;">Key Protocols / Concepts to Know</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="center"><strong>Level 7</strong></td>
+                    <td><strong>Application Layer</strong></td>
+                    <td><strong>HTTP, HTTPS, WebSocket, gRPC</strong></td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>Level 4</strong></td>
+                    <td><strong>Transport Layer</strong></td>
+                    <td><strong>TCP, UDP, QUIC</strong> <em>(transcript: "quick")</em></td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>Level 3</strong></td>
+                    <td><strong>Network Layer</strong></td>
+                    <td><strong>IP Address (IPv4 &amp; IPv6)</strong></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 4 &bull; OSI Model</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">6. Quick Revision Cheat Sheet (All 7 Layers)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:8%;">L</th>
+                    <th style="width:20%;">Layer</th>
+                    <th style="width:36%;">Gift Analogy Keyword</th>
+                    <th style="width:36%;">Real Networking Keyword</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td class="center"><strong>7 &#9733;</strong></td><td><strong>Application</strong></td><td>Decide silk saree + card</td><td>Chrome / <code>youtube.com</code>, HTTP, HTTPS, WS, gRPC</td></tr>
+                <tr><td class="center"><strong>6</strong></td><td><strong>Presentation</strong></td><td>Marathi/Bengali, wrap, seal, bubble wrap, secret</td><td><code>UTF-8</code>, <code>gzip</code>, <code>TLS</code> (format/compress/encrypt)</td></tr>
+                <tr><td class="center"><strong>5</strong></td><td><strong>Session</strong></td><td>Blue Dart booking + <strong>AWB</strong> tracking #</td><td>Login state, cookies, session IDs</td></tr>
+                <tr><td class="center"><strong>4 &#9733;</strong></td><td><strong>Transport</strong></td><td>Premium Express+Sig vs Surface mail</td><td><strong>TCP</strong> vs <strong>UDP</strong> vs <strong>QUIC</strong></td></tr>
+                <tr><td class="center"><strong>3 &#9733;</strong></td><td><strong>Network</strong></td><td><code>Kolkata - 700028</code> (PIN code)</td><td><strong>IP Address</strong> (IPv4/IPv6) &amp; routers</td></tr>
+                <tr><td class="center"><strong>2</strong></td><td><strong>Data Link</strong></td><td>Local delivery boy ("2 lanes after market")</td><td><strong>MAC Address</strong>, Ethernet/Wi-Fi, home router</td></tr>
+                <tr><td class="center"><strong>1</strong></td><td><strong>Physical</strong></td><td>Flight &rarr; Truck &rarr; Scooter</td><td>Fiber optic, copper, Wi-Fi waves, undersea cables (<code>0s/1s</code>)</td></tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video &mdash; Lecture 5: Protocols Deep Dive (<a href="lecture5.html" style="color:#2f6b3a; font-weight:700;">open notes &rarr;</a>)</div>
+            <p>Full breakdown of <strong>TCP, UDP, QUIC, TLS, HTTP, HTTPS, SSE, WebSocket, gRPC, IPv4 &amp; IPv6</strong> across L7, L4, and L3!</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Whiteboard Details</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>open system intercommunication</code> &rarr; <strong>Open Systems Interconnection (OSI)</strong><br>
+                &bull; <code>quick</code> &rarr; <strong>QUIC</strong> &bull; <code>web socket</code> &rarr; <strong>WebSocket</strong><br>
+                &bull; <code>Kolata / Calcutta</code> &rarr; <strong>Kolkata</strong><br>
+                &bull; <code>Mumbai</code> (slip in audio) &rarr; <strong>Kolkata</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Exact Whiteboard Values Added:</strong><br>
+                &bull; Sample Server IP: <strong><code>198.169.0.1</code></strong><br>
+                &bull; Address: <strong>Sunshine Apartments, Flat 304, DumDum, Kolkata - 700028</strong><br>
+                &bull; Booking ID: <strong><code>AWB</code></strong> | Layer 6: <strong><code>UTF-8, gzip, TLS</code></strong><br>
+                &bull; L1: <strong>Flight &rarr; Truck &rarr; Scooter</strong> | <strong>undersea cables</strong>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 4 &bull; OSI Model &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>

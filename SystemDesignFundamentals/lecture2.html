@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 2: Client-Server Architecture</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture1.html">Prev: Intro</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 2 &mdash; Client&ndash;Server Architecture (Complete Beginner's Guide)</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Client&ndash;Server Architecture</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 2 &mdash; InterviewWithBunny &bull; Complete notes from <code>chapter2.txt</code></div>
+
+        <h2 class="section">1. Why Start Here?</h2>
+        <p>Without understanding <strong>what a client is, what a server is, and how they communicate</strong>, designing a complete end-to-end architecture is very difficult. In this lesson we cover: <strong>Client</strong>, <strong>Server</strong>, <strong>Client&ndash;Server communication</strong>, <strong>Thin Client vs Thick Client</strong>, <strong>2-Tier vs N-Tier</strong>, and a teaser intro to <strong>DNS</strong>.</p>
+
+        <div class="box center">
+            <p style="font-size:14.5px;">Open <strong>Instagram</strong>, order food on <strong>Swiggy / Zomato</strong>, or make a <strong>UPI payment</strong> &mdash; every one of them is simply:<br><span class="highlight">One machine asking another machine to do something!</span></p>
+        </div>
+
+        <h2 class="section">2. The Restaurant Analogy (Client &harr; Waiter &harr; Kitchen)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Customer (Client) -->
+                <rect x="20" y="24" width="170" height="62" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="105" y="50" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">You (Customer)</text>
+                <text x="105" y="70" font-family="Kalam, cursive" font-size="12" fill="#4a5f7a" text-anchor="middle">CLIENT &mdash; asks for food</text>
+
+                <!-- Arrow to Waiter -->
+                <line x1="190" y1="45" x2="268" y2="45" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="266,40 274,45 266,50" fill="#8c1c1c"/>
+                <text x="232" y="38" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">order</text>
+                <line x1="274" y1="67" x2="196" y2="67" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="198,62 190,67 198,72" fill="#2f6b3a"/>
+                <text x="232" y="83" font-family="Kalam, cursive" font-size="10.5" fill="#2f6b3a" text-anchor="middle">food</text>
+
+                <!-- Waiter -->
+                <rect x="275" y="24" width="170" height="62" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+                <text x="360" y="50" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#92400e" text-anchor="middle">Waiter</text>
+                <text x="360" y="70" font-family="Kalam, cursive" font-size="11.5" fill="#92400e" text-anchor="middle">Server to you &bull; Client to cook!</text>
+
+                <!-- Arrow to Kitchen -->
+                <line x1="445" y1="45" x2="523" y2="45" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="521,40 529,45 521,50" fill="#8c1c1c"/>
+                <text x="487" y="38" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">places order</text>
+                <line x1="529" y1="67" x2="451" y2="67" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="453,62 445,67 453,72" fill="#2f6b3a"/>
+                <text x="487" y="83" font-family="Kalam, cursive" font-size="10.5" fill="#2f6b3a" text-anchor="middle">prepared dish</text>
+
+                <!-- Kitchen (Server) -->
+                <rect x="530" y="24" width="170" height="62" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="615" y="50" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Kitchen / Cook</text>
+                <text x="615" y="70" font-family="Kalam, cursive" font-size="12" fill="#4a5f7a" text-anchor="middle">SERVER &mdash; serves food</text>
+
+                <text x="360" y="110" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">Notice: the Waiter is a SERVER to the customer, AND a CLIENT to the kitchen!</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li><strong>Instagram Example:</strong> Your phone opens Instagram (<strong>Client</strong>) saying <em>"Give me the latest photos/videos."</em> Instagram's backend computer in a data center (<strong>Server</strong>) fetches your friends' latest images and returns them.</li>
+        </ul>
+
+        <h2 class="section">3. Myth Buster: A Server Can ALSO Be a Client!</h2>
+        <div class="callout">
+            <div class="callout-title">&#9888;&#65039; Where Most People Get It Wrong</div>
+            <p>A <strong>client</strong> is <em>NOT</em> always a phone/laptop, and a <strong>server</strong> is <em>NOT</em> always a giant machine in a data center! Memorizing that is wrong. The true rule is role-based:</p>
+            <ul>
+                <li><strong>Client:</strong> <em>Any</em> device/service that is <strong>requesting</strong> data or work.</li>
+                <li><strong>Server:</strong> <em>Any</em> device/service that is <strong>fulfilling / serving</strong> that request.</li>
+            </ul>
+        </div>
+
+        <h3 class="subsection">Real-Life Example: Zomato / Swiggy Nearby Restaurants</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 110" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="16" y="20" width="160" height="58" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="96" y="45" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Mobile Phone</text>
+                <text x="96" y="65" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">Zomato App (CLIENT)</text>
+
+                <line x1="176" y1="49" x2="254" y2="49" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="252,44 260,49 252,54" fill="#8c1c1c"/>
+                <text x="218" y="40" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">nearby?</text>
+
+                <rect x="260" y="14" width="200" height="70" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="360" y="38" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Restaurant Service</text>
+                <text x="360" y="56" font-family="Kalam, cursive" font-size="11" fill="#2f6b3a" text-anchor="middle">SERVER to Phone</text>
+                <text x="360" y="73" font-family="Kalam, cursive" font-size="11" fill="#1e3a5f" text-anchor="middle">CLIENT to Location Service!</text>
+
+                <line x1="460" y1="49" x2="538" y2="49" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="536,44 544,49 536,54" fill="#8c1c1c"/>
+                <text x="502" y="40" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">coords?</text>
+
+                <rect x="544" y="20" width="160" height="58" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="624" y="45" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Location Service</text>
+                <text x="624" y="65" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">e.g. Bangalore (SERVER)</text>
+            </svg>
+        </div>
+        <p>When you open Zomato/Swiggy, your phone asks the <strong>Restaurant Service</strong> for nearby restaurants (so Phone = Client, Restaurant Svc = Server). Internally, Restaurant Service asks the <strong>Location Service</strong> for your exact coordinates (e.g., <strong>Bangalore</strong>) &mdash; so now <strong>Restaurant Service acts as the CLIENT</strong> and <strong>Location Service acts as the SERVER!</strong></p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 2 &bull; Client&ndash;Server Architecture</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. Thin Client vs. Thick Client</h2>
+        <p>Clients come in <strong>two types</strong> depending on <em>where</em> the computation/processing happens:</p>
+
+        <div class="two-col">
+            <div class="box" style="border-color:#2f6b3a; background:#f2fbf4;">
+                <h3 class="subsection" style="margin-top:0; color:#2f6b3a;">Thin Client</h3>
+                <p><strong>NO heavy computation on the client side!</strong> Simply requests data; all heavy processing runs on the powerful backend.</p>
+                <p style="margin-top:4px;"><strong>Restaurant Analogy:</strong> You simply tell the waiter what dish you want and the order goes straight to the kitchen &mdash; zero extra thinking/decision-making at your end.</p>
+                <p style="margin-top:4px;"><strong>Loading Time:</strong> <span style="color:#2f6b3a; font-weight:700;">FASTER!</span> Backend servers are much more powerful than client devices.</p>
+            </div>
+            <div class="box" style="border-color:#8c1c1c; background:#fff5f5;">
+                <h3 class="subsection" style="margin-top:0; color:#8c1c1c;">Thick Client</h3>
+                <p><strong>Performs computation &amp; heavy logic on the client side</strong> before/while talking to the backend.</p>
+                <p style="margin-top:4px;"><strong>Restaurant Analogy:</strong> Before ordering, you discuss best dishes with the waiter, apply logic/decisions at your table, and <em>then</em> place the order.</p>
+                <p style="margin-top:4px;"><strong>Examples:</strong> <strong>Gaming apps</strong> (heavy UI logic), <strong>Photoshop online</strong> (client-side image computation).</p>
+                <p style="margin-top:4px;"><strong>Loading Time:</strong> <span class="highlight">SLOWER!</span> Client must load &amp; run heavy frontend logic.</p>
+            </div>
+        </div>
+
+        <p class="small-note">Modern apps choose Thin vs Thick client based on product requirements. If your product demands client-side computation (like a game or Photoshop), you have no choice except a Thick Client!</p>
+
+        <h2 class="section">5. Server Architectures: 2-Tier vs. N-Tier</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 155" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- LEFT: 2-Tier -->
+                <rect x="14" y="10" width="276" height="134" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="152" y="30" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">2-Tier Application</text>
+                <rect x="34" y="52" width="94" height="52" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="81" y="76" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Client</text>
+                <text x="81" y="92" font-family="Kalam, cursive" font-size="10" fill="#4a5f7a" text-anchor="middle">(Front-end)</text>
+                <line x1="128" y1="78" x2="174" y2="78" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="172,73 180,78 172,83" fill="#8c1c1c"/>
+                <rect x="180" y="52" width="94" height="52" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="227" y="76" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">1 Server</text>
+                <text x="227" y="92" font-family="Kalam, cursive" font-size="10" fill="#7a2e2e" text-anchor="middle">(1 Kitchen)</text>
+                <text x="152" y="130" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">2 components total (simple app)</text>
+
+                <!-- RIGHT: N-Tier -->
+                <rect x="314" y="10" width="392" height="134" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="510" y="30" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">N-Tier Application (Modern Distributed)</text>
+                <rect x="332" y="52" width="88" height="52" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="376" y="76" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Client</text>
+                <text x="376" y="92" font-family="Kalam, cursive" font-size="10" fill="#4a5f7a" text-anchor="middle">(Zomato/Uber)</text>
+
+                <line x1="420" y1="68" x2="478" y2="52" stroke="#2f6b3a" stroke-width="1.6"/>
+                <line x1="420" y1="78" x2="478" y2="78" stroke="#2f6b3a" stroke-width="1.6"/>
+                <line x1="420" y1="88" x2="478" y2="106" stroke="#2f6b3a" stroke-width="1.6"/>
+
+                <rect x="478" y="38" width="210" height="24" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="583" y="54" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Cook 1 &mdash; Chinese Cuisine (Svc 1)</text>
+                <rect x="478" y="66" width="210" height="24" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="583" y="82" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Cook 2 &mdash; Arabic Cuisine (Svc 2)</text>
+                <rect x="478" y="94" width="210" height="24" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="583" y="110" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Cook 3 &mdash; Italian / etc. (Svc N)</text>
+                <text x="510" y="135" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Multi-cuisine restaurant = &gt;2-3 servers/services working together!</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li><strong>2-Tier:</strong> Just <strong>2 components</strong> &mdash; Frontend (Client) + 1 Backend (Server).</li>
+            <li><strong>N-Tier:</strong> Multiple specialized backend servers/services (just like a <strong>multi-cuisine restaurant</strong> where one cook handles Chinese, another handles Arabic, etc.). Used by modern apps like <strong>Zomato, Uber</strong> whenever components go beyond 2&ndash;3!</li>
+        </ul>
+
+        <h2 class="section">6. Who Is the Waiter on the Internet? &rarr; DNS!</h2>
+        <p>In a restaurant, the <strong>waiter</strong> knows <em>which cook</em> handles Chinese vs. Italian food. On the internet, the "cooks" are servers across the globe (e.g., <strong>Facebook server</strong>, <strong>Google search server</strong>, <strong>Instagram server</strong>) &mdash; and the "waiter" who routes your request to the right server is <span class="highlight">DNS (Domain Name System)</span>!</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 112" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <rect x="14" y="30" width="166" height="52" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="97" y="52" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chrome Browser</text>
+                <text x="97" y="70" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">www.facebook.com</text>
+
+                <line x1="180" y1="56" x2="254" y2="56" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="252,51 260,56 252,61" fill="#8c1c1c"/>
+
+                <rect x="260" y="24" width="184" height="64" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+                <text x="352" y="49" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#92400e" text-anchor="middle">DNS (The Waiter)</text>
+                <text x="352" y="68" font-family="Kalam, cursive" font-size="11" fill="#92400e" text-anchor="middle">Looks up DB &rarr; finds server ID/IP</text>
+
+                <line x1="444" y1="42" x2="528" y2="24" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="524,20 534,23 526,29" fill="#2f6b3a"/>
+                <line x1="444" y1="56" x2="528" y2="56" stroke="#9ca3af" stroke-width="1.4" stroke-dasharray="3,2"/>
+                <line x1="444" y1="70" x2="528" y2="88" stroke="#9ca3af" stroke-width="1.4" stroke-dasharray="3,2"/>
+
+                <rect x="534" y="8" width="166" height="28" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="617" y="26" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Facebook Server &#10003;</text>
+                <rect x="534" y="42" width="166" height="28" rx="5" fill="#fff" stroke="#9ca3af" stroke-width="1.4"/>
+                <text x="617" y="60" font-family="Courier New, monospace" font-size="11.5" fill="#6b7280" text-anchor="middle">Google Server</text>
+                <rect x="534" y="76" width="166" height="28" rx="5" fill="#fff" stroke="#9ca3af" stroke-width="1.4"/>
+                <text x="617" y="94" font-family="Courier New, monospace" font-size="11.5" fill="#6b7280" text-anchor="middle">Instagram Server</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 2 &bull; Client&ndash;Server Architecture</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">7. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%;">Concept</th>
+                    <th style="width:74%;">One-Line Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Client&ndash;Server</strong></td><td>One machine asking another machine to do something (Instagram, Swiggy/Zomato, UPI).</td></tr>
+                <tr><td><strong>True Rule</strong></td><td><strong>Client</strong> = whoever requests data &bull; <strong>Server</strong> = whoever serves it. <em>Not</em> tied to phone vs data center!</td></tr>
+                <tr><td><strong>Server-as-Client</strong></td><td>Zomato Restaurant Svc is a <strong>Server</strong> to your phone, and a <strong>Client</strong> to Location Svc (Bangalore).</td></tr>
+                <tr><td><strong>Thin Client</strong></td><td>Zero heavy computation on client; backend does work &rarr; <strong>faster loading time</strong>.</td></tr>
+                <tr><td><strong>Thick Client</strong></td><td>Heavy UI/logic on client (<strong>Gaming, Photoshop online</strong>) &rarr; <strong>slower loading time</strong>.</td></tr>
+                <tr><td><strong>2-Tier App</strong></td><td>2 components: Frontend (Client) + 1 Backend (Server).</td></tr>
+                <tr><td><strong>N-Tier App</strong></td><td>&gt;2&ndash;3 specialized backend services (multi-cuisine kitchen: Chinese, Arabic, Italian) &mdash; Zomato, Uber.</td></tr>
+                <tr><td><strong>DNS ("Waiter")</strong></td><td>Maps a URL (e.g., <code>www.facebook.com</code>) to the right server ID/IP across the internet.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video Teaser &mdash; Lecture 3: DNS (Domain Name System)</div>
+            <p>How does DNS actually work internally? How does a server live on the internet, and how do we map a domain name to an IP address across the globe? Covered next in <strong>Lecture 3</strong>!</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>Zumato / Swiki</code> &rarr; <strong>Zomato / Swiggy</strong><br>
+                &bull; <code>two tire / entire / end tier</code> &rarr; <strong>2-Tier / N-Tier</strong><br>
+                &bull; <code>multi-quisine / hooks</code> &rarr; <strong>multi-cuisine / cooks</strong><br>
+                &bull; <code>fish / f</code> &rarr; <strong>fetch</strong><br>
+                &bull; <code>www.fas.com</code> &rarr; <strong>www.facebook.com</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Analogies &amp; Examples:</strong><br>
+                &bull; Restaurant: <strong>Customer &rarr; Waiter &rarr; Kitchen/Cook</strong><br>
+                &bull; Apps: <strong>Instagram, Swiggy, Zomato, UPI, Uber</strong><br>
+                &bull; Location example: <strong>Bangalore</strong><br>
+                &bull; Thick clients: <strong>Gaming, Photoshop online</strong><br>
+                &bull; Global servers: <strong>Facebook, Google, Instagram</strong><br>
+                &bull; <em>(No whiteboard image attached for Lecture 2; custom SVGs drawn.)</em>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 2 &bull; Client&ndash;Server Architecture &bull; Cheat Sheet</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+</body>
+
+</html>

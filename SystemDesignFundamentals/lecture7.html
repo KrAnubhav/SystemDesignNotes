@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 7: Load Balancer Explained</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture6.html">Prev: Scaling</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 7 &mdash; Load Balancer Explained</span>
+            &nbsp;|&nbsp;
+            <a href="lecture8.html">Next: Databases &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Load Balancer Explained</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 7 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture7.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. Recap &amp; DNS Correction from Lecture 6</h2>
+        <p>From <a href="lecture6.html" style="color:#8c1c1c; font-weight:700;">Lecture 6</a>, horizontal scaling creates <strong>multiple backend servers</strong> with different IP addresses. Before diving into Load Balancers, here is an important technical clarification:</p>
+        <div class="callout blue">
+            <div class="callout-title">Can DNS Technically Map 1 Domain Name to Multiple IPs?</div>
+            <p><strong>YES, technically it CAN!</strong> (Configuring multiple A-records/IPs in DNS <em>is</em> possible and widely used.) <strong>Why don't we rely on DNS alone for backend servers?</strong> Because DNS has <strong>no smart routing algorithm</strong> to balance traffic uniformly or check server health/load &mdash; that job belongs to the <span class="highlight">Load Balancer</span>!</p>
+        </div>
+
+        <h2 class="section">2. Complete Whiteboard Diagram SVG</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 278" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="12" y="18" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c">Load Balancer</text>
+
+                <!-- Database oval (top right) -->
+                <ellipse cx="662" cy="34" rx="64" ry="24" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="662" y="39" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Database</text>
+
+                <!-- Client 1000 req -->
+                <text x="88" y="88" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1000 req</text>
+                <rect x="52" y="96" width="72" height="50" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="88" y="160" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Client</text>
+
+                <line x1="124" y1="121" x2="188" y2="121" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="186,116 194,121 186,126" fill="#8c1c1c"/>
+
+                <!-- 3 STACKED Load Balancers (HA / No SPOF!) -->
+                <rect x="210" y="54" width="60" height="122" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <rect x="202" y="62" width="60" height="122" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+                <rect x="194" y="70" width="60" height="122" rx="6" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+                <text x="232" y="206" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#92400e" text-anchor="middle">Load Balancer</text>
+                <text x="232" y="219" font-family="Kalam, cursive" font-size="9.5" fill="#7a2e2e" text-anchor="middle">(3 replicas = No SPOF!)</text>
+
+                <!-- Arrow LB -> Algorithms tree -->
+                <line x1="194" y1="158" x2="132" y2="206" stroke="#8c1c1c" stroke-width="1.6"/>
+                <polygon points="134,200 128,209 138,206" fill="#8c1c1c"/>
+                <text x="122" y="219" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Algorithms</text>
+
+                <line x1="106" y1="224" x2="62" y2="244" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="138" y1="224" x2="188" y2="244" stroke="#2f6b3a" stroke-width="1.4"/>
+
+                <text x="12" y="258" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f">Static Algorithm</text>
+                <text x="12" y="271" font-family="Courier New, monospace" font-size="8.6" fill="#4a5f7a">RR, WRR, IP Hash, URL Hash</text>
+
+                <text x="172" y="258" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#2f6b3a">Dynamic Algorithm</text>
+                <text x="172" y="271" font-family="Courier New, monospace" font-size="8.6" fill="#4a5f7a">LC, WLC, LRT, Resource Based...</text>
+
+                <!-- 4 Arrows LB -> 4 PDF editor servers -->
+                <line x1="270" y1="90" x2="386" y2="54" stroke="#2f6b3a" stroke-width="1.7"/><polygon points="382,51 390,53 384,59" fill="#2f6b3a"/>
+                <line x1="270" y1="118" x2="386" y2="112" stroke="#2f6b3a" stroke-width="1.7"/><polygon points="383,108 390,112 383,116" fill="#2f6b3a"/>
+                <line x1="270" y1="146" x2="386" y2="176" stroke="#2f6b3a" stroke-width="1.7"/><polygon points="384,171 390,177 382,179" fill="#2f6b3a"/>
+                <line x1="270" y1="168" x2="386" y2="236" stroke="#2f6b3a" stroke-width="1.7"/><polygon points="384,230 390,238 380,237" fill="#2f6b3a"/>
+
+                <!-- Server 1 -->
+                <rect x="392" y="28" width="84" height="50" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <circle cx="434" cy="46" r="8" fill="#fff" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="434" y="69" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="486" y="45" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="486" y="59" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a">10-15second</text>
+                <text x="560" y="59" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c">198.169.0.1</text>
+                <!-- 80% arrow + arrow to Database -->
+                <line x1="476" y1="36" x2="532" y2="24" stroke="#8c1c1c" stroke-width="1.2"/><text x="538" y="28" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c">80%</text>
+                <line x1="476" y1="42" x2="594" y2="34" stroke="#1e3a5f" stroke-width="1.3" stroke-dasharray="4,2"/>
+                <polygon points="592,30 598,34 592,38" fill="#1e3a5f"/>
+
+                <!-- Server 2 -->
+                <rect x="392" y="88" width="84" height="50" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <circle cx="434" cy="106" r="8" fill="#fff" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="434" y="129" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="486" y="105" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="486" y="119" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a">10-15second</text>
+                <text x="486" y="133" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c">198.169.0.2</text>
+                <line x1="476" y1="96" x2="520" y2="84" stroke="#8c1c1c" stroke-width="1.2"/><text x="525" y="88" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c">80%</text>
+                <text x="434" y="148" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a" text-anchor="middle">Server</text>
+
+                <!-- Server 3 -->
+                <rect x="392" y="152" width="84" height="48" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <circle cx="434" cy="169" r="8" fill="#fff" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="434" y="191" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="486" y="170" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">25 MB</text>
+                <text x="486" y="184" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a">10-15second</text>
+
+                <!-- Server 4 -->
+                <rect x="392" y="210" width="84" height="48" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <circle cx="434" cy="227" r="8" fill="#fff" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="434" y="249" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PDF editor</text>
+                <text x="486" y="230" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">25 MB</text>
+
+                <!-- User count badges -->
+                <rect x="630" y="102" width="96" height="22" rx="4" fill="#eff6ff" stroke="#1e3a5f"/>
+                <text x="678" y="117" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1200 user</text>
+                <rect x="630" y="130" width="96" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a"/>
+                <text x="678" y="145" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">2000 user</text>
+            </svg>
+        </div>
+
+        <h2 class="section">3. Static vs. Dynamic Load Balancing Algorithms</h2>
+        <div class="two-col">
+            <div class="box" style="border-color:#1e3a5f; background:#eff6ff;">
+                <h3 class="subsection" style="margin-top:0; color:#1e3a5f;">Static Algorithms</h3>
+                <p>Pre-computed rules in a <strong>config file</strong> &mdash; zero runtime health checks!</p>
+                <ul style="font-size:13px; line-height:20px;">
+                    <li><strong>Round Robin</strong></li>
+                    <li><strong>Weighted Round Robin</strong></li>
+                    <li><strong>IP Hash</strong></li>
+                    <li><strong>URL Hash</strong></li>
+                </ul>
+            </div>
+            <div class="box" style="border-color:#2f6b3a; background:#f2fbf4;">
+                <h3 class="subsection" style="margin-top:0; color:#2f6b3a;">Dynamic Algorithms</h3>
+                <p>Computed at <strong>runtime</strong> from live server health/stats &mdash; <em>adds computation overhead!</em></p>
+                <ul style="font-size:13px; line-height:20px;">
+                    <li><strong>Least Connection</strong></li>
+                    <li><strong>Weighted Least Connection</strong></li>
+                    <li><strong>Least Response Time</strong></li>
+                    <li><strong>Resource Based</strong> &bull; <em>&hellip; more</em></li>
+                </ul>
+            </div>
+        </div>
+
+        <p class="small-note"><em>(Instructor references his website showing 21 end-to-end system design videos + 5&ndash;6 fundamentals videos uploaded so far, with animated LB visuals.)</em></p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 7 &bull; Load Balancer</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. Static Algorithms (Deep Dive)</h2>
+
+        <h3 class="subsection">4.1 Round Robin (RR)</h3>
+        <div class="diagram">
+            <div class="node">Req 1 &rarr; <strong>S1</strong></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Req 2 &rarr; <strong>S2</strong></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Req 3 &rarr; <strong>S3</strong></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Req 4 &rarr; <strong>S1</strong></div>
+        </div>
+        <ul>
+            <li>Cyclic, evenly distributed loop across all backend servers.</li>
+            <li><strong>Big Assumption / Flaw:</strong> Assumes all servers have <strong>identical hardware!</strong></li>
+            <li><strong>Heterogeneous example:</strong> If <code>S1 = 120 GB RAM</code> (<code>5 ms</code>/req) and <code>S2 = 64 GB RAM</code> (much slower), sending equal traffic causes <strong>S2 to overload within minutes!</strong></li>
+        </ul>
+
+        <h3 class="subsection">4.2 Weighted Round Robin (WRR)</h3>
+        <ul>
+            <li>Fixes heterogeneous servers by assigning a <strong>weight</strong> matching each server's capacity.</li>
+            <li><strong>Example:</strong> If <code>S2</code> is twice as powerful as <code>S1</code> and <code>S3</code> &rarr; traffic splits in ratio <span class="highlight"><code>1 : 2 : 1</code></span> (<code>S1 : S2 : S3</code>)!</li>
+        </ul>
+
+        <h3 class="subsection">4.3 IP Hash</h3>
+        <ul>
+            <li>Load balancer computes <code>hash(client_IP)</code> and routes to a backend server (e.g., <code>10.0.0.1</code> &rarr; <strong>Server 2</strong>; another IP &rarr; <strong>Server 1</strong>).</li>
+            <li><strong>Problem:</strong> Poor hash function causes <strong>uneven distribution</strong> &mdash; many client IPs might collide onto a single hash value/server!</li>
+        </ul>
+
+        <h3 class="subsection">4.4 URL Hash</h3>
+        <ul>
+            <li>Hashes the request endpoint (e.g., <code>/api/admin</code> vs <code>/api/login</code>) to choose a server.</li>
+            <li><strong>Problem:</strong> Endpoints are <strong>never hit uniformly</strong>! For example, <code>/login</code> is hit far less often than <code>/placeOrder</code> or <code>/checkout</code> &rarr; breaks even load balancing!</li>
+        </ul>
+
+        <h2 class="section">5. Dynamic Algorithms (Deep Dive)</h2>
+
+        <h3 class="subsection">5.1 Least Connection (LC)</h3>
+        <ul>
+            <li>Routes next request to the server with the <strong>fewest active open connections</strong>.</li>
+            <li><strong>2 Problems:</strong> (1) Overhead checking every server's live connections. (2) Doesn't measure <strong>task weight/CPU</strong>!</li>
+            <li><strong>File Upload vs Login trap:</strong> <code>S1</code> holds <strong>2 heavy file-upload requests</strong>, while <code>S2</code> handles many tiny <strong>1&ndash;2 ms login requests</strong>. LB naively sees "S1 has fewer connections!" and sends <em>more</em> traffic to S1 &rarr; <strong>S1 crashes!</strong></li>
+        </ul>
+
+        <h3 class="subsection">5.2 Weighted Least Connection (WLC)</h3>
+        <ul>
+            <li>Combines <strong>active connections + server hardware weight</strong> (just like WRR), distributing load proportionally to server capacity. Still has dynamic computation + config overhead.</li>
+        </ul>
+
+        <h3 class="subsection">5.3 Least Response Time (LRT)</h3>
+        <ul>
+            <li>Routes to the healthy server responding fastest (<em>"do work faster &rarr; get more work"</em>).</li>
+            <li><strong>Problem:</strong> Complex to track arrival time, target server, and response time for every single request.</li>
+        </ul>
+
+        <h3 class="subsection">5.4 Resource-Based Algorithm</h3>
+        <ul>
+            <li>Checks live <strong>response time, CPU utilization, hardware config, etc.</strong> before routing. Very heavy computation overhead &rarr; rarely used in most production setups.</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 7 &bull; Load Balancer</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 (BEST IN INDUSTRY, LB AS SPOF & CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">6. Which Algorithms Are Actually Used Most in Production?</h2>
+        <div class="two-col">
+            <div class="callout green" style="margin:0;">
+                <div class="callout-title">Default Industry Standard</div>
+                <p><strong>Round Robin &amp; Weighted Round Robin</strong> (used across all of the instructor's 21 system design videos!). Even distribution, simple config, low runtime overhead.</p>
+            </div>
+            <div class="callout blue" style="margin:0;">
+                <div class="callout-title">Best for Long-Lived Connections</div>
+                <p><strong>Least Connection &amp; Weighted Least Connection</strong> &mdash; ideal for <strong>WebSocket, TCP, or UDP</strong> connections, because WebSockets are resource-heavy and stay open!</p>
+            </div>
+        </div>
+
+        <h2 class="section">7. Wait &mdash; Isn't the Load Balancer a Single Point of Failure?!</h2>
+        <p><strong>YES!</strong> With just <strong>1 Load Balancer</strong>, it is the sole entry point &mdash; if it dies, the entire app goes down! Therefore, in production we <strong>horizontally scale the Load Balancer itself</strong> (shown as the <strong>3 stacked LB boxes</strong> on Page 1!):</p>
+        <div class="diagram">
+            <div class="node"><strong>Domain Name</strong><br><span class="small-note">4 LB IPs registered in DNS</span></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node amber"><strong>LB 1 &bull; LB 2 &bull; LB 3 &bull; LB 4</strong><br><span class="small-note">If 1 dies, others keep running!</span></div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green"><strong>Backend Servers</strong><br><span class="small-note">Smart LB routing algorithms!</span></div>
+        </div>
+        <p class="small-note"><strong>DNS vs Load Balancer difference:</strong> Registering 4 LB IPs in DNS is standard in production &mdash; because DNS only points clients to a healthy entry layer, while the <strong>Load Balancer</strong> executes the smart routing algorithms to the backend pool.</p>
+
+        <h2 class="section">8. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Algorithm</th>
+                    <th style="width:12%;">Type</th>
+                    <th style="width:64%;">One-Line Takeaway / Gotcha</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Round Robin</strong></td><td>Static</td><td>Cyclic S1&rarr;S2&rarr;S3; fails on heterogeneous hardware (120 GB vs 64 GB).</td></tr>
+                <tr><td><strong>Weighted RR</strong></td><td>Static</td><td>Ratio by capacity (e.g., <code>1:2:1</code>). Most common with RR!</td></tr>
+                <tr><td><strong>IP Hash</strong></td><td>Static</td><td><code>hash(client_IP)</code>; risk of collisions &amp; uneven load.</td></tr>
+                <tr><td><strong>URL Hash</strong></td><td>Static</td><td><code>hash(endpoint)</code>; hot URLs (<code>/checkout</code>) overload one server.</td></tr>
+                <tr><td><strong>Least Connection</strong></td><td>Dynamic</td><td>Fewest active links; fooled by heavy <strong>file upload</strong> vs <strong>1&ndash;2 ms login</strong>.</td></tr>
+                <tr><td><strong>Weighted LC</strong></td><td>Dynamic</td><td>Active connections + server weight; great for <strong>WebSockets/TCP/UDP</strong>.</td></tr>
+                <tr><td><strong>Least Resp. Time</strong></td><td>Dynamic</td><td>Fastest healthy server gets more; hard to track per request.</td></tr>
+                <tr><td><strong>Resource-Based</strong></td><td>Dynamic</td><td>Live CPU/config/latency checks; heaviest overhead, rarely used.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video &mdash; Lecture 8: Databases (<a href="lecture8.html" style="color:#2f6b3a; font-weight:700;">open notes &rarr;</a>)</div>
+            <p>Where do backend servers fetch persistent data from? Covered in <strong>Lecture 8: SQL, NoSQL &amp; Database Types</strong>!</p>
+        </div>
+
+        <p class="small-note" style="margin-top:4px;"><strong>Transcript typo corrections:</strong> <code>roundrobing/roundroming</code> &rarr; Round Robin &bull; <code>list connection</code> &rarr; Least Connection &bull; <code>/ai/admin, /ai/lo</code> &rarr; <code>/api/admin, /api/login</code> &bull; <code>H2</code> &rarr; S2 &bull; <code>Interview with Ernie</code> &rarr; InterviewWithBunny.</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 7 &bull; Load Balancer &bull; Cheat Sheet</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+</body>
+
+</html>
