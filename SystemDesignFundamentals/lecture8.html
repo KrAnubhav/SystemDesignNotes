@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 8: SQL, NoSQL &amp; Database Types</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 8 &mdash; SQL, NoSQL &amp; Database Types Explained</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">SQL, NoSQL &amp; Database Types</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 8 &mdash; InterviewWithBunny &bull; Complete notes from <code>database.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. Recap &amp; Why Databases Are Crucial</h2>
+        <p><strong>Covered so far in playlist:</strong> Client&ndash;Server Architecture &bull; DNS &bull; OSI Model layers &bull; Network Protocols (TCP, UDP, WebSocket, etc.) &bull; Vertical &amp; Horizontal Scaling &bull; Load Balancer.</p>
+        <p><strong>Now:</strong> How should data be saved in our backend? What types of data exist, and what types of databases store them?</p>
+
+        <ul>
+            <li><strong>What is a Database?</strong> A mechanism to save/persist customer data systematically and logically in the backend.</li>
+            <li><strong>Why data matters today:</strong> Every analytical decision, application, and business use case is backed by data. Even AI/ML models (GPT, Claude, etc.) are driven entirely by data &mdash; without storing data, you cannot build them!</li>
+            <li><strong>Why NOT Excel or a flat file?</strong> With growing data volume, flat files/Excel cannot scale or power real applications.</li>
+            <li><strong>The Interview Challenge:</strong> Hundreds of databases exist in the market. In a system design interview, you must <strong>convince the interviewer</strong> <em>which</em> database satisfies your functional &amp; non-functional requirements &mdash; and <em>why</em> one database is better than another!</li>
+        </ul>
+
+        <h2 class="section">2. What Is Data? &mdash; Full Whiteboard Overview SVG</h2>
+        <p><strong>Data</strong> = raw facts, symbols, or characters collected from users. Once processed, data becomes meaningful <strong>information</strong> for decisions. Data splits broadly into <strong>3 categories</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 245" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="16" y="18" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">Database</text>
+
+                <!-- Data root -->
+                <rect x="315" y="10" width="110" height="30" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="370" y="30" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Data</text>
+
+                <!-- 3 arrows -->
+                <line x1="330" y1="40" x2="128" y2="72" stroke="#1e3a5f" stroke-width="1.8"/>
+                <polygon points="131,67 122,73 132,75" fill="#1e3a5f"/>
+                <line x1="370" y1="40" x2="370" y2="72" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="366,68 370,76 374,68" fill="#8c1c1c"/>
+                <line x1="410" y1="40" x2="612" y2="72" stroke="#2f6b3a" stroke-width="1.8"/>
+                <polygon points="608,75 618,73 609,67" fill="#2f6b3a"/>
+
+                <!-- Structured Data -->
+                <rect x="14" y="76" width="218" height="156" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="123" y="96" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Structured Data</text>
+                <text x="24" y="114" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">+---+-------+----------+</text>
+                <text x="24" y="127" font-family="Courier New, monospace" font-size="10.2" font-weight="bold" fill="#1e3a5f">|ID | Name  | City     |</text>
+                <text x="24" y="140" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">+---+-------+----------+</text>
+                <text x="24" y="153" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">| 1 | Bunny | Kolkata  |</text>
+                <text x="24" y="166" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">| 2 | Rahul | Bengaluru|</text>
+                <text x="123" y="186" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">(Relational)</text>
+                <text x="123" y="203" font-family="Courier New, monospace" font-size="10.2" fill="#4a5f7a" text-anchor="middle">SQL Server &bull; Oracle</text>
+                <text x="123" y="218" font-family="Courier New, monospace" font-size="10.2" fill="#4a5f7a" text-anchor="middle">Postgres &bull; MySQL .. many more</text>
+
+                <!-- Semi-Structured Data -->
+                <rect x="248" y="76" width="244" height="156" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="370" y="96" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Semi-Structured Data</text>
+                <text x="262" y="118" font-family="Courier New, monospace" font-size="10.5" fill="#7a2e2e">Different attributes per item</text>
+                <text x="262" y="135" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">&bull; iPhone 15 Pro Max (JSON)</text>
+                <text x="262" y="151" font-family="Courier New, monospace" font-size="10.2" fill="#1e3a5f">&bull; Anker PowerCore 25000 (JSON)</text>
+                <text x="370" y="176" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">(NoSQL &mdash; 5 Types)</text>
+                <text x="370" y="196" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a" text-anchor="middle">Document &bull; Key-Value &bull; Wide-Column</text>
+                <text x="370" y="212" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a" text-anchor="middle">Graph &bull; Time Series</text>
+                <text x="370" y="226" font-family="Kalam, cursive" font-size="10" fill="#8c1c1c" text-anchor="middle">(Full JSON &amp; 5-DB tree on Pages 2&ndash;3!)</text>
+
+                <!-- Un-Structured Data -->
+                <rect x="508" y="76" width="218" height="156" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="617" y="96" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Un-Structured Data</text>
+                <text x="617" y="120" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">images, video, audio,</text>
+                <text x="617" y="136" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">PDFs, free-text, emails</text>
+                <text x="617" y="164" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">(Blob/ObjectStorage)</text>
+                <text x="617" y="185" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">- S3</text>
+                <text x="617" y="201" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">- GCS</text>
+                <text x="617" y="217" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">- Azure Blob</text>
+            </svg>
+        </div>
+
+        <div class="callout blue">
+            <div class="callout-title">Core Principle: Match the Database to the Data Type</div>
+            <p>Because these 3 data types are structurally different, we should <strong>NOT</strong> force all of them into a single database. Picking the right specialized database optimizes <strong>retrieval time, write time, and latency</strong>.</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 8 &bull; SQL, NoSQL &amp; Database Types</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Structured Data &amp; Relational Databases (SQL)</h2>
+        <p><strong>Structured Data:</strong> Any data that fits neatly into <strong>rows and columns</strong> with a fixed, predefined schema and <strong>relationships</strong> between tables.</p>
+        <ul>
+            <li><strong>User Profile Example:</strong> When users fill out a form, every customer gives the same fixed fields: <code>name</code>, <code>password</code>, <code>emailId</code>, <code>phone number</code>, <code>address</code> (or on the whiteboard: <code>ID | Name | City</code>).</li>
+            <li><strong>Why "Relational"?</strong> Multiple tables relate to each other (e.g., <strong>Users Table</strong> &harr; <strong>Purchased Products Table</strong> &harr; <strong>Wishlist Table</strong>).</li>
+        </ul>
+
+        <h3 class="subsection">Extra Visual: Relational Tables (Fixed Schema + Relationships)</h3>
+        <div class="diagram">
+            <div class="node"><strong>Users</strong><br><code>ID | Name | City</code><br><code>1 | Bunny | Kolkata</code><br><code>2 | Rahul | Bengaluru</code></div>
+            <div class="arrow">&larr; rel &rarr;</div>
+            <div class="node red"><strong>Purchased</strong><br><code>orderId | userId | productId</code></div>
+            <div class="arrow">&larr; rel &rarr;</div>
+            <div class="node green"><strong>Wishlist</strong><br><code>userId | productId</code></div>
+        </div>
+
+        <p><strong>Popular Relational (SQL) Databases (exact from whiteboard):</strong></p>
+        <div class="diagram">
+            <div class="node">SQL Server</div>
+            <div class="node">Oracle</div>
+            <div class="node">Postgres</div>
+            <div class="node">MySQL</div>
+            <div class="node" style="border-style:dashed;">.. many more</div>
+        </div>
+        <p class="small-note">Whenever your interview problem requires storing structured relational data, <strong>blindly go for a relational (SQL) database</strong> from the list above.</p>
+
+        <h2 class="section">4. Semi-Structured Data &amp; Exact Whiteboard JSONs</h2>
+        <p><strong>Semi-Structured Data:</strong> Data where we <strong>cannot define the exact same fields/structure</strong> for every record! Example: an <strong>Amazon Product Catalog</strong> storing an <em>iPhone</em> (RAM, camera, storage) alongside a <em>Power Bank / Battery</em> (voltage, capacity, ports, warranty) in the same catalog:</p>
+
+        <div class="two-col">
+            <div class="code-block" style="font-size:11.8px; line-height:17px;"><span class="comment">// Whiteboard JSON 1: iPhone</span>
+{
+  "name": "iPhone 15 Pro Max",
+  "price": 1199,
+  "storage": "256GB",
+  "camera": {
+    "main": "48MP",
+    "zoom": "5x"
+  },
+  "inStock": true
+}</div>
+            <div class="code-block" style="font-size:11.8px; line-height:17px;"><span class="comment">// Whiteboard JSON 2: Power Bank</span>
+{
+  "name": "Anker PowerCore 25000",
+  "price": 49.99,
+  "capacity": "25000 mAh",
+  "ports": ["USB-C", "USB-A"],
+  "warranty": "18 months"
+}</div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Wait &mdash; Can You Store JSON in MySQL (Relational DB)?</div>
+            <p><strong>YES, technically you can!</strong> <em>However:</em> manipulating and retrieving semi-structured data in MySQL becomes slow/complex in time complexity. Plus, semi-structured data takes many shapes (JSON objects, key-value pairs, hierarchical friends-of-friends graphs, etc.), so specialized <strong>NoSQL databases</strong> optimize each shape!</p>
+        </div>
+
+        <h3 class="subsection">Whiteboard Diagram &mdash; The 5 NoSQL Database Categories</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 148" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <text x="370" y="20" font-family="Courier New, monospace" font-size="16" font-weight="bold" fill="#8c1c1c" text-anchor="middle">(NoSQL)</text>
+
+                <!-- 5 branching arrows -->
+                <line x1="340" y1="26" x2="78" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="82,51 74,57 83,59" fill="#1e3a5f"/>
+                <line x1="355" y1="26" x2="224" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="227,51 219,57 228,59" fill="#1e3a5f"/>
+                <line x1="370" y1="26" x2="370" y2="54" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="366,50 370,58 374,50" fill="#1e3a5f"/>
+                <line x1="385" y1="26" x2="516" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="512,59 521,57 513,51" fill="#1e3a5f"/>
+                <line x1="400" y1="26" x2="662" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+                <polygon points="657,59 666,57 658,51" fill="#1e3a5f"/>
+
+                <!-- 5 Boxes -->
+                <rect x="8" y="60" width="136" height="46" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="76" y="79" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Document</text>
+                <text x="76" y="96" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Store</text>
+                <text x="76" y="124" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MongoDB</text>
+                <text x="76" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">CouchDB</text>
+
+                <rect x="155" y="60" width="136" height="46" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="223" y="79" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Key-Value</text>
+                <text x="223" y="96" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Store</text>
+                <text x="223" y="124" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Redis</text>
+                <text x="223" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">DynamoDB</text>
+
+                <rect x="302" y="60" width="136" height="46" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
+                <text x="370" y="79" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Wide-Column</text>
+                <text x="370" y="96" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#92400e" text-anchor="middle">Store</text>
+                <text x="370" y="124" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cassandra</text>
+                <text x="370" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">HBase</text>
+
+                <rect x="449" y="60" width="136" height="46" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="517" y="79" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Graph</text>
+                <text x="517" y="96" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Database</text>
+                <text x="517" y="124" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Neo4j</text>
+                <text x="517" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">ArangoDB</text>
+
+                <rect x="596" y="60" width="136" height="46" rx="8" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="664" y="79" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Time Series</text>
+                <text x="664" y="96" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Database</text>
+                <text x="664" y="124" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">InfluxDB</text>
+                <text x="664" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">TimescaleDB</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 8 &bull; SQL, NoSQL &amp; Database Types</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive: All 5 NoSQL Database Types</h2>
+
+        <h3 class="subsection">5.1 Document Store &mdash; <code>MongoDB</code>, <code>CouchDB</code></h3>
+        <ul>
+            <li><strong>Not Word documents!</strong> In database terms, a "document" means a <strong>JSON or BSON object</strong>.</li>
+            <li>Best whenever you persist nested, flexible JSON/BSON objects (like the iPhone &amp; Anker Power Bank catalog items on Page 2).</li>
+        </ul>
+
+        <h3 class="subsection">5.2 Key-Value Store &mdash; <code>Redis</code>, <code>DynamoDB</code></h3>
+        <ul>
+            <li>Stores data as simple <strong><code>key &rarr; value</code> pairs</strong> (e.g., <code>username &rarr; access token / request token</code> &mdash; illustrative example; instructor notes real auth doesn't literally store tokens this simply).</li>
+            <li><em>Can MySQL also store key-value pairs?</em> Yes (e.g., <code>customerId | token</code>), but specialized stores like Redis/DynamoDB do it way faster &amp; cleaner!</li>
+        </ul>
+
+        <h3 class="subsection">5.3 Wide-Column Store &mdash; <code>Cassandra</code>, <code>HBase</code></h3>
+        <ul>
+            <li><strong>Myth buster:</strong> "Wide-column" does <em>NOT</em> mean data isn't stored row by row! Rather, <strong>every row can have a very large, flexible set of columns</strong> &mdash; unlike SQL, rows do NOT need the same columns!</li>
+            <li><strong>User example:</strong> User 1 stores <code>name, category, likes...</code> while User 2 stores a completely different set of attributes.</li>
+            <li><strong>IoT Sensor / Car example (video):</strong></li>
+        </ul>
+        <div class="box" style="font-family:'Courier New', monospace; font-size:11.5px; line-height:19px;">
+            <strong>Sensor 1:</strong> | time | temperature | humidity | pressure | battery | voltage |<br>
+            <strong>Sensor 2:</strong> | time | temperature | <span class="highlight">speed</span> | <span class="highlight">GPS</span> | <span class="highlight">fuelLevel</span> | &nbsp;<em>(different columns per row!)</em>
+        </div>
+
+        <h3 class="subsection">5.4 Graph Database &mdash; <code>Neo4j</code>, <code>ArangoDB</code></h3>
+        <ul>
+            <li>Stores data as <strong>nodes (entities)</strong> and <strong>edges (relationships)</strong> &mdash; ideal for tree/graph topologies like <strong>Facebook friends-of-friends</strong>!</li>
+        </ul>
+        <div class="diagram">
+            <div class="node green">You (Node)</div>
+            <div class="arrow">&mdash; friend &rarr;</div>
+            <div class="node">Friend A (Node)</div>
+            <div class="arrow">&mdash; friend &rarr;</div>
+            <div class="node amber">Friend of A (Node)</div>
+        </div>
+
+        <h3 class="subsection">5.5 Time Series Database &mdash; <code>InfluxDB</code>, <code>TimescaleDB</code></h3>
+        <ul>
+            <li>Built for data persisted <strong>with respect to time</strong> &mdash; e.g., application logging or metrics arriving <strong>every single second</strong>.</li>
+            <li><em>Could you store logs in MySQL or Cassandra?</em> Yes &mdash; <strong>no database is strictly bound to only one use case</strong>, but specialized DBs deliver <strong>optimal write/read speed &amp; low latency</strong>.</li>
+        </ul>
+
+        <h2 class="section">6. Un-Structured Data &amp; Blob / Object Storage</h2>
+        <p>Data that <strong>cannot and should not be modeled inside a traditional database</strong>:</p>
+        <ul>
+            <li><strong>Examples (exact from whiteboard):</strong> <code>images, video, audio, PDFs, free-text, emails</code>.</li>
+            <li><strong>YouTube example:</strong> You obviously cannot store a <strong>2 GB video file</strong> directly inside a database!</li>
+            <li><strong>Solution:</strong> Use <span class="highlight">Blob / Object Storage</span> &mdash; <strong>Amazon S3</strong>, <strong>Google Cloud Storage (GCS)</strong>, or <strong>Azure Blob</strong>.</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 8 &bull; SQL, NoSQL &amp; Database Types</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">7. Master Cheat Sheet &mdash; Data Type &rarr; Database</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:19%;">Data Category</th>
+                    <th style="width:20%;">DB Type</th>
+                    <th style="width:24%;">Best-Known Examples</th>
+                    <th style="width:37%;">When to Pick It (Video Use Case)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Structured</strong></td>
+                    <td>Relational (SQL)</td>
+                    <td>SQL Server, Oracle, Postgres, MySQL</td>
+                    <td>Fixed rows/columns with relationships (User, Orders, Wishlist).</td>
+                </tr>
+                <tr>
+                    <td rowspan="5"><strong>Semi-Structured</strong><br><span class="small-note">(NoSQL)</span></td>
+                    <td>Document Store</td>
+                    <td>MongoDB, CouchDB</td>
+                    <td>JSON/BSON objects with varying fields (Amazon catalog: iPhone vs Power Bank).</td>
+                </tr>
+                <tr>
+                    <td>Key-Value Store</td>
+                    <td>Redis, DynamoDB</td>
+                    <td>Fast <code>key &rarr; value</code> lookups (e.g., username &rarr; token).</td>
+                </tr>
+                <tr>
+                    <td>Wide-Column Store</td>
+                    <td>Cassandra, HBase</td>
+                    <td>Flexible, differing columns per row (IoT car sensors emitting diff fields).</td>
+                </tr>
+                <tr>
+                    <td>Graph Database</td>
+                    <td>Neo4j, ArangoDB</td>
+                    <td>Nodes &amp; edges / hierarchical links (Facebook friends-of-friends).</td>
+                </tr>
+                <tr>
+                    <td>Time Series DB</td>
+                    <td>InfluxDB, TimescaleDB</td>
+                    <td>Time-stamped continuous data (app logs every second).</td>
+                </tr>
+                <tr>
+                    <td><strong>Un-Structured</strong></td>
+                    <td>Blob / Object Storage</td>
+                    <td>S3, GCS, Azure Blob</td>
+                    <td>Images, videos (e.g., 2 GB YouTube video), audio, PDFs, free-text, emails.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video Teaser &mdash; Lecture 9: How to Choose the Right Database?</div>
+            <p>Picking the <em>category</em> (e.g., Time Series DB) is only half the interview answer! What if the interviewer asks: <strong>"You picked Time Series &mdash; WHY InfluxDB over TimescaleDB?"</strong> Giving the wrong reasoning signals you don't understand your data. Lecture 9 gives the exact cheat sheet &amp; reasoning framework!</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Details</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>WSI model</code> &rarr; <strong>OSI model</strong><br>
+                &bull; <code>radius &amp; dynamo deep</code> &rarr; <strong>Redis &amp; DynamoDB</strong><br>
+                &bull; <code>white column / agebased</code> &rarr; <strong>Wide-column / HBase</strong><br>
+                &bull; <code>new 4j / ages</code> &rarr; <strong>Neo4j / edges</strong><br>
+                &bull; <code>cash on the database</code> &rarr; <strong>Cassandra</strong><br>
+                &bull; <code>cloud</code> (with GPT) &rarr; <strong>Claude</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Whiteboard Examples:</strong><br>
+                &bull; SQL table: <strong>Bunny (Kolkata), Rahul (Bengaluru)</strong><br>
+                &bull; JSON 1: <strong>iPhone 15 Pro Max ($1199, 256GB, 48MP/5x)</strong><br>
+                &bull; JSON 2: <strong>Anker PowerCore 25000 ($49.99, 18 mo)</strong><br>
+                &bull; Video size example: <strong>2 GB YouTube video</strong> &rarr; Blob<br>
+                &bull; Note: Other specialized DBs also exist in market!
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 8 &bull; SQL, NoSQL &amp; Database Types &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>

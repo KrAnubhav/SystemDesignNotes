@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 1: Introduction to System Design</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 1 &mdash; Introduction to System Design | Complete Beginner's Guide</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Introduction to System Design</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 1 &mdash; InterviewWithBunny &bull; Complete notes from <code>chapter1.txt</code></div>
+
+        <h2 class="section">1. Purpose of This Playlist</h2>
+        <p>This video kicks off the brand-new <strong>System Design Fundamentals</strong> playlist &mdash; covering <strong>every single component</strong> required to design a complete large-scale distributed architecture from scratch or revise before an interview.</p>
+        <ul>
+            <li>In earlier long-form (~1-hour) system design videos, the instructor used components like <strong>API Gateway, Load Balancer, Caching, Databases</strong>, etc.</li>
+            <li>Viewers commented asking for dedicated videos explaining <em>each</em> component in depth &mdash; e.g., when to pick <strong>NoSQL vs SQL</strong>, or <strong>MySQL vs Postgres</strong>, and the exact reasoning behind each choice!</li>
+            <li><strong>Bonus promised in playlist:</strong> <strong>System Design Estimation</strong> (back-of-the-envelope calculations &amp; throughput estimation) &mdash; correlated directly with real, larger designs.</li>
+            <li><strong>Study tip:</strong> Finish this fundamentals playlist first, <em>then</em> go through the 1-hour end-to-end system design videos &mdash; you'll be ready for Google, Microsoft, Amazon, or any top interview!</li>
+        </ul>
+
+        <h2 class="section">2. What Is System Design?</h2>
+        <div class="box center">
+            <p style="font-size:15px;"><strong>System Design</strong> is the process of defining the <span class="highlight">architecture, components, modules, and data flow</span> of a system to satisfy the requirements.</p>
+        </div>
+
+        <h2 class="section">3. The 6-Step System Design Interview Framework</h2>
+        <p>In both real-world projects and 45&ndash;50 minute interviews, follow these <strong>6 structured steps</strong> in order:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 120" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Row 1: Steps 1 -> 2 -> 3 -->
+                <rect x="10" y="10" width="210" height="42" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="115" y="29" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1. Functional Req. (FR)</text>
+                <text x="115" y="44" font-family="Kalam, cursive" font-size="10.5" fill="#4a5f7a" text-anchor="middle">What the system DOES</text>
+                <line x1="220" y1="31" x2="256" y2="31" stroke="#8c1c1c" stroke-width="2"/><polygon points="256,26 264,31 256,36" fill="#8c1c1c"/>
+
+                <rect x="265" y="10" width="210" height="42" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="370" y="29" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">2. Non-Functional (NFR)</text>
+                <text x="370" y="44" font-family="Kalam, cursive" font-size="10.5" fill="#7a2e2e" text-anchor="middle">Scale, reliability, throughput</text>
+                <line x1="475" y1="31" x2="511" y2="31" stroke="#8c1c1c" stroke-width="2"/><polygon points="511,26 519,31 511,36" fill="#8c1c1c"/>
+
+                <rect x="520" y="10" width="210" height="42" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="625" y="29" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">3. Core Entities</text>
+                <text x="625" y="44" font-family="Kalam, cursive" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Key objects needed for FR</text>
+
+                <!-- Connector down from 3 to 4 -->
+                <path d="M 625 52 L 625 62 L 115 62 L 115 70" fill="none" stroke="#8c1c1c" stroke-width="1.6" stroke-dasharray="4,2"/>
+                <polygon points="111,67 115,73 119,67" fill="#8c1c1c"/>
+
+                <!-- Row 2: Steps 4 -> 5 -> 6 -->
+                <rect x="10" y="72" width="210" height="42" rx="6" fill="#fffbeb" stroke="#b45309" stroke-width="1.6" stroke-dasharray="5,3"/>
+                <text x="115" y="91" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">4. API Design (Optional)</text>
+                <text x="115" y="106" font-family="Kalam, cursive" font-size="10.5" fill="#92400e" text-anchor="middle">Ask interviewer first (45-50m!)</text>
+                <line x1="220" y1="93" x2="256" y2="93" stroke="#8c1c1c" stroke-width="2"/><polygon points="256,88 264,93 256,98" fill="#8c1c1c"/>
+
+                <rect x="265" y="72" width="210" height="42" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="370" y="91" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">5. High-Level Design (HLD)</text>
+                <text x="370" y="106" font-family="Kalam, cursive" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Components &amp; connections</text>
+                <line x1="475" y1="93" x2="511" y2="93" stroke="#8c1c1c" stroke-width="2"/><polygon points="511,88 519,93 511,98" fill="#8c1c1c"/>
+
+                <rect x="520" y="72" width="210" height="42" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="625" y="91" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">6. Deep Dive / LLD</text>
+                <text x="625" y="106" font-family="Kalam, cursive" font-size="10.5" fill="#7a2e2e" text-anchor="middle">Optimize &amp; data communication</text>
+            </svg>
+        </div>
+
+        <ol>
+            <li><strong>Functional Requirements (FR):</strong> Discuss with interviewer/client to gather the system's <em>primary goals</em>. <strong>Uber example:</strong> user should be able to <strong>log in</strong> and <strong>book a car / any vehicle</strong>.</li>
+            <li><strong>Non-Functional Requirements (NFR):</strong> Characteristics of the system &mdash; <strong>scalability, reliability, throughput</strong>. <em>Why NFR matters:</em> it drives your component choice! <strong>Example:</strong> need very high write throughput (nominal write time) &rarr; pick <strong>Cassandra</strong>!</li>
+            <li><strong>Core Entities:</strong> Identify the major core entities needed to satisfy all functional requirements.</li>
+            <li><strong>API Design (<em>Optional</em>):</strong> List public REST endpoints for your FRs. <strong>User onboarding example:</strong> registration endpoint, sign-in endpoint, profile update endpoint. <em>Gotcha:</em> Writing all endpoints eats time in a <strong>45&ndash;50 min interview</strong> &mdash; ask your interviewer if they want it!</li>
+            <li><strong>High-Level Design (HLD):</strong> Show all components/modules and how they connect &mdash; e.g., deciding whether to use a <strong>WebSocket</strong> vs <strong>HTTPS</strong> connection.</li>
+            <li><strong>Deep Dive / Low-Level Design (LLD):</strong> Zoom into each component/service to optimize further and detail how data moves between components.</li>
+        </ol>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 1 &bull; Introduction to System Design</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. Why System Design Matters More Than Ever in 2026</h2>
+        <div class="callout">
+            <div class="callout-title">The Big Shift: DSA Used to Rule &mdash; Now System Design Leads!</div>
+            <p>Earlier, <strong>DSA</strong> was the core interview round, and system design was expected only after <strong>6&ndash;7 years of experience</strong>. Today in <strong>2026</strong>, companies expect system design knowledge starting from just the <strong>2nd year</strong>!</p>
+        </div>
+
+        <h3 class="subsection">Why? Because We Live in the World of Agentic AI!</h3>
+        <div class="two-col">
+            <div class="box">
+                <h3 class="subsection" style="margin-top:0; color:#4a5f7a;">What AI Agents / LLMs Do Well</h3>
+                <ul>
+                    <li>Writing code &amp; logic via prompt engineering.</li>
+                    <li>Generating an initial architecture draft (ChatGPT / Gemini).</li>
+                </ul>
+            </div>
+            <div class="box" style="border-color:#2f6b3a; background:#f2fbf4;">
+                <h3 class="subsection" style="margin-top:0; color:#2f6b3a;">What ONLY You Can Do (System Design)</h3>
+                <ul>
+                    <li>Know <em>what</em> to design &amp; <em>how</em> components interact.</li>
+                    <li><strong>Counter-question AI</strong>: <em>"WHY this database? WHY this approach?"</em></li>
+                </ul>
+            </div>
+        </div>
+
+        <p>Without system design fundamentals, even if ChatGPT or Gemini outputs a full architecture diagram, you cannot evaluate trade-offs, challenge its choices, or grow in your career. That is why system design is now one of the most critical rounds in the entire hiring process!</p>
+
+        <h2 class="section">5. What This Playlist Covers (Roadmap)</h2>
+        <div class="diagram">
+            <div class="node">Client&ndash;Server<br>(Next Video!)</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">DNS &amp; OSI</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Network<br>Protocols</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node">Throughput<br>Estimation</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node red">Scaling &amp;<br>Databases</div>
+            <div class="arrow">&rarr;</div>
+            <div class="node green">Caching &amp;<br>Brokers</div>
+        </div>
+
+        <h2 class="section" id="cheatsheet">6. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%;">Concept</th>
+                    <th style="width:74%;">One-Line Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>System Design</strong></td><td>Defining architecture, components, modules &amp; data flow to satisfy requirements.</td></tr>
+                <tr><td><strong>Step 1: FR</strong></td><td>Primary goals (Uber example: login + book a vehicle).</td></tr>
+                <tr><td><strong>Step 2: NFR</strong></td><td>Scale, reliability, throughput &rarr; drives component choice (high write throughput &rarr; <strong>Cassandra</strong>).</td></tr>
+                <tr><td><strong>Step 3: Core Entities</strong></td><td>Main data entities needed to fulfill all FRs.</td></tr>
+                <tr><td><strong>Step 4: API Design</strong></td><td><em>Optional</em> REST endpoints (register, sign-in, profile update) &mdash; check with interviewer (45&ndash;50m).</td></tr>
+                <tr><td><strong>Step 5: HLD</strong></td><td>Overall components &amp; connections (e.g., WebSocket vs HTTPS).</td></tr>
+                <tr><td><strong>Step 6: Deep Dive / LLD</strong></td><td>Optimize individual components &amp; inter-service data flow.</td></tr>
+                <tr><td><strong>2026 Job Market Shift</strong></td><td>Expected from <strong>2nd year</strong> (previously <strong>6&ndash;7 years</strong>) due to Agentic AI.</td></tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Next Video</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>Interview with Bernie</code> &rarr; <strong>InterviewWithBunny</strong><br>
+                &bull; <code>posgress / cassander</code> &rarr; <strong>Postgres / Cassandra</strong><br>
+                &bull; <code>highle / deep type</code> &rarr; <strong>High-level / Deep dive</strong><br>
+                &bull; <code>DNA</code> &rarr; <strong>DNS</strong> &bull; <code>chat GP</code> &rarr; <strong>ChatGPT</strong><br>
+                &bull; <code>poor interview round</code> &rarr; <strong>core interview round</strong>
+            </div>
+            <div class="callout green" style="margin:0;">
+                <div class="callout-title">Next Video &mdash; Lecture 2</div>
+                <p><strong>Client&ndash;Server Architecture!</strong> The very first fundamental building block of how clients and servers talk to each other.</p>
+                <p class="small-note" style="margin-top:4px;">(No whiteboard image was attached for Lecture 1; let me know if you'd like one added later.)</p>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 1 &bull; Introduction to System Design &bull; Cheat Sheet</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Idempotency &amp; Duplicate Events in Kafka</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="kafka.html">Prev: Kafka Internals</a>
+            &nbsp;|&nbsp;
+            <span>Idempotency &amp; Duplicate Events in Kafka (Complete Notes)</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Kafka Internals: Duplicate Events??<br><span style="font-size:30px;">How to Handle.. &amp; Idempotency Key</span></div>
+        <div class="topic-sub">System Design Fundamentals &mdash; Interview with Bunny &bull; Complete notes from <code>idempotencyInKafka.txt</code> + Whiteboard Diagram</div>
+
+        <h2 class="section">1. Recap of Previous Video</h2>
+        <p>In the last video on Kafka internals, we covered:</p>
+        <ul>
+            <li>What <strong>Kafka</strong> is &amp; what a <strong>Broker</strong> is.</li>
+            <li>Inside a broker &rarr; what a <strong>Topic</strong> is, and inside a topic &rarr; why we need multiple <strong>Partitions</strong>.</li>
+            <li>How we logically group multiple consumers into a <strong>Consumer Group</strong>.</li>
+            <li>The crucial concept of <strong>Offset</strong> &mdash; how Kafka tracks events coming into Kafka and being consumed by consumers.</li>
+        </ul>
+
+        <h2 class="section">2. The Problem: Duplicate Transactions</h2>
+        <p>This video tackles one of the <strong>most important interview questions</strong> in Kafka: <span class="highlight">Duplicate Events / Duplicate Transactions</span>.</p>
+        <ul>
+            <li>Suppose a consumer is reading from Kafka and <strong>crashes</strong> midway.</li>
+            <li>Its responsibility shifts to the next <strong>idle/standby consumer</strong> in the same consumer group (or the crashed consumer restarts later) and starts processing from the last offset.</li>
+            <li><strong>The confusion:</strong> We are <em>not sure</em> whether the crashed consumer successfully processed <strong>offset 55</strong> before crashing!</li>
+            <li>Should the next consumer process <strong>offset 55</strong> again or skip it?</li>
+            <li><strong>Danger:</strong> If event/message at offset 55 is processed twice &mdash; e.g., in a <strong>Refund Service</strong> &mdash; you will <strong>refund the user TWO times!</strong></li>
+        </ul>
+
+        <h3 class="subsection">Whiteboard Diagram Part A &mdash; Notification, Consumer Groups &amp; Offsets</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 285" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Header tag -->
+                <text x="12" y="18" font-family="Courier New, monospace" font-size="11.5" fill="#4a5f7a">Kafka Internals: Duplicate Events?? How to Handle..?</text>
+
+                <!-- Topic Box -->
+                <text x="24" y="46" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#1e3a5f">TOPIC: orders.events</text>
+                <rect x="20" y="54" width="210" height="122" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
+                <rect x="38" y="68" width="174" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="125" y="86" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 1</text>
+                <rect x="38" y="102" width="174" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="125" y="120" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 2</text>
+                <rect x="38" y="136" width="174" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="125" y="154" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 3</text>
+
+                <!-- Deadqueue + __consumer_offsets -->
+                <text x="28" y="196" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">TOPIC: deadqueue</text>
+                <text x="44" y="213" font-family="Courier New, monospace" font-size="11.5" fill="#8c1c1c">- __consumer_offsets</text>
+                <text x="86" y="230" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">Offset - 55</text>
+
+                <!-- Consumer Group Box -->
+                <rect x="315" y="34" width="168" height="170" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <rect x="330" y="48" width="138" height="30" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="399" y="68" font-family="Courier New, monospace" font-size="12" fill="#2f6b3a" text-anchor="middle">Notification</text>
+                <rect x="330" y="88" width="138" height="30" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="399" y="108" font-family="Courier New, monospace" font-size="12" fill="#2f6b3a" text-anchor="middle">Notification</text>
+                <rect x="330" y="140" width="138" height="30" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="399" y="160" font-family="Courier New, monospace" font-size="12" fill="#2f6b3a" text-anchor="middle">Notification</text>
+                <text x="345" y="222" font-family="Courier New, monospace" font-size="11.5" fill="#4a5f7a">Consumer Group 2</text>
+
+                <!-- Arrows between partitions & consumers -->
+                <line x1="330" y1="63" x2="212" y2="81" stroke="#8c1c1c" stroke-width="1.5"/>
+                <polygon points="212,77 204,82 213,85" fill="#8c1c1c"/>
+                <line x1="330" y1="103" x2="212" y2="84" stroke="#8c1c1c" stroke-width="1.5" stroke-dasharray="4,2"/>
+                <line x1="330" y1="106" x2="212" y2="115" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="330" y1="155" x2="212" y2="149" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="212" y1="88" x2="340" y2="216" stroke="#4a5f7a" stroke-width="1.2" stroke-dasharray="3,2"/>
+
+                <!-- Consumer labels + Batch: 10 -->
+                <!-- Mini batch cells [ ][ ][ ][2][1][0] -->
+                <rect x="520" y="22" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="541" y="22" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="562" y="22" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="583" y="22" width="18" height="18" rx="3" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="592" y="35" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">2</text>
+                <rect x="604" y="22" width="18" height="18" rx="3" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="613" y="35" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">1</text>
+                <rect x="625" y="22" width="18" height="18" rx="3" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="634" y="35" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">0</text>
+
+                <text x="495" y="68" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">Consumer 1</text>
+                <text x="595" y="64" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">Batch: 10</text>
+                <text x="595" y="80" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">Offset - 55</text>
+                <text x="595" y="96" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">Offset - 65</text>
+
+                <text x="495" y="108" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">Consumer 2</text>
+                <text x="495" y="160" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">Consumer 4</text>
+
+                <!-- Bottom line: PARTITION 1 : Offset - 55 <-- Notification Seller -->
+                <rect x="16" y="246" width="130" height="28" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="81" y="264" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 1</text>
+                <text x="158" y="264" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">: Offset - 55</text>
+                <line x1="360" y1="260" x2="262" y2="260" stroke="#8c1c1c" stroke-width="1.6"/>
+                <polygon points="262,256 254,260 262,264" fill="#8c1c1c"/>
+                <text x="372" y="264" font-family="Courier New, monospace" font-size="12" fill="#2f6b3a">Notification Seller</text>
+            </svg>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Key Takeaway from Upper Whiteboard</div>
+            <p>Both <code>deadqueue</code> and <code>__consumer_offsets</code> are built-in/internal topics inside Kafka. <code>__consumer_offsets</code> stores the <strong>bookmark offset</strong> (e.g., <code>Offset - 55</code>) per <strong>Consumer Group + Partition</strong> so when Consumer 1 crashes, Consumer 4 can take over!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. How Kafka Tracks Offsets: <code>__consumer_offsets</code></h2>
+        <p>When a consumer reads and finishes processing an event from a partition, it sends an <strong>acknowledgement (ACK)</strong> back to Kafka saying: <em>"This event has been consumed."</em></p>
+
+        <ul>
+            <li>Once Kafka receives that ACK, it creates a <strong>bookmark</strong> inside a default internal topic called <span class="highlight"><code>__consumer_offsets</code></span> (the consumer offset topic).</li>
+            <li>Just like you create custom topics (e.g., <code>orders.events</code>), Kafka already has <code>__consumer_offsets</code> built into its ecosystem to track <strong>which consumer group has read up to what point</strong>.</li>
+        </ul>
+
+        <h3 class="subsection">The Bookmark Example (Offset 54 &rarr; 55)</h3>
+        <div class="diagram">
+            <div class="node">Consumer 1 finishes<br>reading <strong>Offset 54</strong></div>
+            <div class="arrow">&rarr; ACK &rarr;</div>
+            <div class="node red"><code>__consumer_offsets</code><br>saves bookmark: <strong>55</strong></div>
+            <div class="arrow">&rarr; next read &rarr;</div>
+            <div class="node green">Start reading from<br><strong>Offset 55</strong></div>
+        </div>
+
+        <p>Think of <strong>offset</strong> like a <strong>bookmark in a book</strong>: it tells the consumer <em>"from this page (offset) onward, you should start reading / processing."</em></p>
+
+        <div class="callout blue">
+            <div class="callout-title">Crucial Rule: Mapped to Consumer Group &mdash; NOT Consumer ID!</div>
+            <p>Kafka does <strong>NOT</strong> store <em>"Consumer 1 read up to offset 54."</em></p>
+            <p>It stores: <span class="highlight"><em>"Consumer Group X read up to offset 54 for Partition P."</em></span></p>
+        </div>
+
+        <h3 class="subsection">Why NOT map offset to a specific Consumer ID?</h3>
+        <ul>
+            <li>Suppose <strong>Consumer 1 crashes</strong>.</li>
+            <li>Another consumer (e.g., <strong>Consumer 4</strong>) gets allocated to consume that partition.</li>
+            <li>When Consumer 4 takes over (or Consumer 1 restarts), its <strong>IP address changes</strong> / a new consumer address is generated &mdash; it is no longer the same consumer instance!</li>
+            <li>Because <strong>Consumer 4</strong> belongs to the <strong>same Consumer Group</strong>, it simply asks Kafka: <em>"Till what point has our group already processed this partition?"</em></li>
+            <li>Kafka checks <code>__consumer_offsets</code>, sees all records up to <strong>offset 54</strong> are processed, and returns <strong>offset 55</strong> as the next offset to read!</li>
+        </ul>
+
+        <div class="box center">
+            <p><strong>Consumer 1 crashes</strong> &rarr; new IP / instance (<strong>Consumer 4</strong>, same Consumer Group) &rarr; asks Kafka &rarr; Kafka replies: <strong>"Start at Offset 55!"</strong></p>
+        </div>
+
+        <h2 class="section">4. Batch Consumption (Not One Event at a Time!)</h2>
+        <p>In real production systems, a consumer usually does <strong>NOT</strong> fetch just 1 single event per request. Instead, it processes events in a <span class="highlight">batch</span> by specifying a <strong>batch size</strong>.</p>
+
+        <ul>
+            <li>Example: Consumer 1 sets <strong>Batch Size = 10</strong> (at most 10 events/messages passed from Kafka to Consumer 1 per poll).</li>
+            <li>Consumer 1 finishes up to offset <strong>54</strong> &rarr; ACKs &rarr; bookmark set to <strong>55</strong>.</li>
+            <li>On the next poll with <code>batch size = 10</code>, Kafka sends <strong>10 events: Offset 55 &rarr; Offset 65</strong> (illustrated on Page 1's whiteboard).</li>
+            <li>Understanding batching is <strong>essential</strong> to understanding the real failure scenario that creates duplicate events!</li>
+        </ul>
+
+        <div class="diagram">
+            <div class="node"><code>Offset 55</code></div>
+            <div class="node"><code>56</code></div>
+            <div class="node"><code>57</code></div>
+            <div class="node"><code>58</code></div>
+            <div class="node"><code>59</code></div>
+            <div class="node"><code>60</code></div>
+            <div class="node"><code>61</code></div>
+            <div class="node"><code>62</code></div>
+            <div class="node"><code>63</code></div>
+            <div class="node"><code>64 (batch of 10)</code></div>
+        </div>
+        <p class="small-note center">(Note: the transcript and whiteboard label the 10-event window as <strong>Offset 55 to Offset 65</strong>, setting the next bookmark to <strong>Offset 66</strong> once the whole batch succeeds.)</p>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Building a Refund Policy System (Scenario Setup)</h2>
+        <p>Using batching + offsets, let's build a real-world <strong>Refund Policy System</strong>:</p>
+
+        <div class="diagram">
+            <div class="node red">Kafka Broker<br>(<code>orders.events</code>)</div>
+            <div class="arrow">&rarr; Batch: 10 &rarr;</div>
+            <div class="node green">Refund Consumers<br>(Consumer Group)</div>
+            <div class="arrow">&rarr; refund call &rarr;</div>
+            <div class="node amber">Payment Gateway<br>(3rd-Party External Dep.)</div>
+        </div>
+
+        <ul>
+            <li>Whenever processing a refund event, money must be refunded to the <strong>customer's bank account</strong>.</li>
+            <li>To actually move money, our consumer must call a third-party service: the <span class="highlight">Payment Gateway</span> (an external dependency).</li>
+            <li>The consumer requests a <strong>batch of 10 events</strong> from Kafka.</li>
+            <li>Kafka checks <code>__consumer_offsets</code> for the <strong>Refund Consumer Group</strong> &rarr; sees bookmark is <strong>55</strong> (everything up to 54 is already refunded) &rarr; sends the next 10 events starting from <strong>offset 55</strong>.</li>
+        </ul>
+
+        <h3 class="subsection">Path A: The Happy Path (All 10 Succeed)</h3>
+        <ol>
+            <li>Consumer holds <strong>10 events</strong> in its bucket.</li>
+            <li>One by one, it sends each event to the <strong>Payment Gateway</strong> for actual bank money transfer.</li>
+            <li>All <strong>10 events succeed</strong>!</li>
+            <li>Consumer sends an <strong>ACK</strong> to Kafka saying: <em>"All 10 events (up to offset 65) are done!"</em></li>
+            <li>Kafka moves the bookmark in <code>__consumer_offsets</code> from <strong>55 &rarr; 66</strong> (next offset to read).</li>
+        </ol>
+
+        <div class="diagram">
+            <div class="node green">0 (55) &#10003;</div>
+            <div class="node green">1 (56) &#10003;</div>
+            <div class="node green">2 (57) &#10003;</div>
+            <div class="node green">3 (58) &#10003;</div>
+            <div class="node green">...</div>
+            <div class="node green">9 (65) &#10003;</div>
+            <div class="arrow">&rarr; ACK:</div>
+            <div class="node red">Offset = 66</div>
+        </div>
+
+        <h2 class="section">6. Path B: Partial Batch Failure (Where Duplicates Are Born!)</h2>
+        <p>Now suppose <strong>1 event inside the batch of 10 FAILS</strong>:</p>
+        <ul>
+            <li><strong>Event 0</strong> (offset 55) &rarr; processed &#10003;</li>
+            <li><strong>Event 1</strong> (offset 56) &rarr; processed &#10003;</li>
+            <li><strong>Event 2</strong> (offset 57) &rarr; processed &#10003;</li>
+            <li><strong>Event 3 / 4th event</strong> (offset <strong>58</strong>) &rarr; <span class="highlight">FAILS!</span> (e.g., Payment Gateway couldn't send money to bank, or request <strong>timed out</strong>).</li>
+        </ul>
+
+        <h3 class="subsection">Retry Mechanism on the Consumer</h3>
+        <ul>
+            <li>When the Payment Gateway fails, it sends a <strong>fail response</strong> back to the consumer.</li>
+            <li>If the consumer has <strong>retry logic</strong>, it retries sending that failed event to the Payment Gateway:
+                <ul>
+                    <li><strong>If retry succeeds:</strong> Great! Move on to the next event (5th event) and carry forward normally.</li>
+                    <li><strong>If it STILL fails after 2&ndash;3 retries:</strong> The consumer skips past it for now and continues processing the remaining events in the batch (events 59&ndash;65).</li>
+                </ul>
+            </li>
+            <li>Result at the end of the batch: <strong>9 out of 10 events succeeded</strong>, and <strong>ONLY 1 event (offset 58) failed!</strong></li>
+        </ul>
+
+        <div class="callout">
+            <div class="callout-title">The Dilemma: What Offset Should We ACK to Kafka?</div>
+            <p>Even though <strong>9 records succeeded</strong>, <strong>1 failed</strong> &mdash; so we <span class="highlight">CANNOT</span> tell Kafka the whole batch passed (we cannot ACK <strong>66</strong>)!</p>
+            <p>Instead, the consumer checks the offset up to which everything succeeded:</p>
+            <ul>
+                <li><strong>55, 56, 57:</strong> All succeeded &#10003;</li>
+                <li><strong>58:</strong> Failed / crashed &#10060;</li>
+            </ul>
+            <p>So the consumer ACKs <span class="highlight">Offset = 58</span> instead of <strong>66</strong>!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">7. The Duplicate Window (Offsets 59&ndash;65!)</h2>
+        <p>Because we ACKed <strong>offset 58</strong>, on the very next poll request (<code>batch size = 10</code>), Kafka sends the batch <strong>Offset 58 &rarr; Offset 68</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 128" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Batch 1: 55-65 -->
+                <text x="12" y="24" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">Batch 1 (55&ndash;65):</text>
+                <rect x="135" y="10" width="44" height="24" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.4"/><text x="157" y="26" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a" text-anchor="middle">55&#10003;</text>
+                <rect x="181" y="10" width="44" height="24" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.4"/><text x="203" y="26" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a" text-anchor="middle">56&#10003;</text>
+                <rect x="227" y="10" width="44" height="24" fill="#edf7ee" stroke="#2f6b3a" stroke-width="1.4"/><text x="249" y="26" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a" text-anchor="middle">57&#10003;</text>
+                <rect x="273" y="10" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="2"/><text x="295" y="26" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">58&#10007;</text>
+                <rect x="319" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="341" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">59&#10003;</text>
+                <rect x="365" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="387" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">60&#10003;</text>
+                <rect x="411" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="433" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">61&#10003;</text>
+                <rect x="457" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="479" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">62&#10003;</text>
+                <rect x="503" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="525" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">63&#10003;</text>
+                <rect x="549" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="571" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">64&#10003;</text>
+                <rect x="595" y="10" width="44" height="24" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/><text x="617" y="26" font-family="Courier New, monospace" font-size="11" fill="#92400e" text-anchor="middle">65&#10003;</text>
+
+                <!-- Duplicate bracket -->
+                <rect x="319" y="42" width="320" height="22" rx="4" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.5" stroke-dasharray="4,2"/>
+                <text x="479" y="57" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">DUPLICATE WINDOW: 59&ndash;65 ALREADY REFUNDED!</text>
+
+                <!-- Batch 2: 58-68 -->
+                <text x="12" y="88" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">Batch 2 (58&ndash;68):</text>
+                <rect x="273" y="74" width="44" height="24" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/><text x="295" y="90" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">58</text>
+                <rect x="319" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="341" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">59!</text>
+                <rect x="365" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="387" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">60!</text>
+                <rect x="411" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="433" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">61!</text>
+                <rect x="457" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="479" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">62!</text>
+                <rect x="503" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="525" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">63!</text>
+                <rect x="549" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="571" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">64!</text>
+                <rect x="595" y="74" width="44" height="24" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.6"/><text x="617" y="90" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c" text-anchor="middle">65!</text>
+                <rect x="641" y="74" width="66" height="24" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.4"/><text x="674" y="90" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f" text-anchor="middle">66..68</text>
+
+                <text x="479" y="118" font-family="Kalam, cursive" font-size="12" fill="#7a2e2e" text-anchor="middle">Without protection, offsets 59&ndash;65 get refunded a SECOND time just because offset 58 failed!</text>
+            </svg>
+        </div>
+
+        <h2 class="section">8. The Solution: Idempotency &amp; Idempotency Key</h2>
+        <div class="box">
+            <h3 class="subsection" style="margin-top:0;">Definition of Idempotent</h3>
+            <p>Whenever you perform an operation <strong>multiple times</strong>, the <span class="highlight">effect of that operation should happen ONLY ONCE</span>.</p>
+        </div>
+
+        <h3 class="subsection">Whiteboard Diagram Part B &mdash; Real-Life Money Example</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 600 95" xmlns="http://www.w3.org/2000/svg" style="width:82%; display:block; margin:4px auto;">
+                <rect x="30" y="26" width="110" height="48" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="85" y="57" font-family="Courier New, monospace" font-size="24" font-weight="bold" fill="#1e3a5f" text-anchor="middle">100</text>
+
+                <text x="300" y="22" font-family="Courier New, monospace" font-size="20" font-weight="bold" fill="#8c1c1c" text-anchor="middle">+50</text>
+                <!-- 3 stacked arrows representing multiple retries/calls -->
+                <line x1="162" y1="36" x2="424" y2="36" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="424,31 434,36 424,41" fill="#8c1c1c"/>
+                <line x1="162" y1="50" x2="424" y2="50" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="424,45 434,50 424,55" fill="#8c1c1c"/>
+                <line x1="162" y1="64" x2="424" y2="64" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="424,59 434,64 424,69" fill="#8c1c1c"/>
+                <text x="300" y="84" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">(called 3 times / retried 3 times &mdash; effect happens ONLY ONCE!)</text>
+
+                <rect x="456" y="26" width="110" height="48" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="511" y="57" font-family="Courier New, monospace" font-size="24" font-weight="bold" fill="#2f6b3a" text-anchor="middle">150</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li>You have <strong>&#8377;100</strong> in your bank/wallet.</li>
+            <li>You apply a refund of <strong>+&#8377;50</strong> (1st request, 2nd duplicate, 3rd retry &mdash; no matter how many times it runs!).</li>
+            <li>Final wallet balance MUST be <strong>&#8377;150</strong> (credited <strong>only once</strong>, never &#8377;200 or &#8377;250).</li>
+        </ul>
+
+        <h3 class="subsection">How Do We Recognize Duplicates?</h3>
+        <p>We can only restrict duplicates if we know that the <strong>2nd request</strong> and <strong>3rd request</strong> are actually the <strong>same action</strong> as the <strong>1st request</strong>. From a system design perspective, we do that by attaching a single unique identifier to every event/retry: the <span class="highlight">Idempotency Key (<code>idm_key</code>)</span>.</p>
+
+        <div class="callout green">
+            <div class="callout-title">Interview Gold Rule</div>
+            <p>Whenever an interviewer asks: <em>"How do you prevent duplicate bank transactions or duplicate Kafka processing?"</em> &rarr; Immediately answer: <strong>"Attach a unique <code>Idempotency Key</code> to every event and check it before processing."</strong></p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">9. Whiteboard Diagram Part C &mdash; Full Refund Architecture</h2>
+        <p>Every element from the lower half of the whiteboard drawn cleanly below:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 310" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Top idm_key oval -->
+                <ellipse cx="348" cy="24" rx="50" ry="18" fill="#fef3c7" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="348" y="29" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">idm_key</text>
+                <line x1="348" y1="88" x2="348" y2="44" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="344,46 348,38 352,46" fill="#8c1c1c"/>
+
+                <!-- Left Topic Box -->
+                <text x="16" y="76" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f">TOPIC: orders.events</text>
+                <rect x="12" y="84" width="194" height="122" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
+                <rect x="28" y="98" width="162" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="109" y="116" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 1</text>
+                <rect x="28" y="132" width="162" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="109" y="150" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 2</text>
+                <rect x="28" y="166" width="162" height="26" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="109" y="184" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">PARTITION 3</text>
+
+                <!-- Deadqueue + __consumer_offsets -->
+                <text x="18" y="226" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">TOPIC: deadqueue</text>
+                <text x="34" y="243" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c">- __consumer_offsets</text>
+                <text x="72" y="261" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">Offset - 66</text>
+                <text x="166" y="268" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">58</text>
+
+                <!-- Refund Consumers Box -->
+                <text x="348" y="80" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Refund Consumers</text>
+                <rect x="268" y="88" width="160" height="170" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <rect x="282" y="102" width="132" height="28" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="348" y="121" font-family="Courier New, monospace" font-size="11.5" fill="#2f6b3a" text-anchor="middle">Consumer 1</text>
+                <rect x="282" y="138" width="132" height="28" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="348" y="157" font-family="Courier New, monospace" font-size="11.5" fill="#2f6b3a" text-anchor="middle">Consumer 2</text>
+                <rect x="282" y="174" width="132" height="28" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="348" y="193" font-family="Courier New, monospace" font-size="11.5" fill="#2f6b3a" text-anchor="middle">Consumer 3</text>
+                <rect x="282" y="210" width="132" height="28" rx="4" fill="#fffbeb" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4,2"/>
+                <text x="348" y="229" font-family="Courier New, monospace" font-size="11.5" fill="#92400e" text-anchor="middle">Consumer 4</text>
+
+                <!-- Small cells below Consumer 4 -->
+                <rect x="394" y="264" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="415" y="264" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="464" y="264" width="18" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+
+                <!-- Arrows Partition -> Refund Consumers -->
+                <line x1="282" y1="116" x2="191" y2="111" stroke="#1e3a5f" stroke-width="1.4"/>
+                <polygon points="196,108 190,111 196,115" fill="#1e3a5f"/>
+                <line x1="282" y1="152" x2="191" y2="145" stroke="#1e3a5f" stroke-width="1.4"/>
+                <polygon points="196,142 190,145 196,149" fill="#1e3a5f"/>
+                <line x1="282" y1="188" x2="191" y2="179" stroke="#1e3a5f" stroke-width="1.4"/>
+                <polygon points="196,176 190,179 196,183" fill="#1e3a5f"/>
+
+                <!-- Batch: 10 + Offsets + 2nd idm_key oval -->
+                <text x="454" y="64" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">Batch: 10</text>
+                <text x="454" y="80" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">Offset - 58</text>
+                <text x="454" y="96" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">Offset - 68</text>
+                <ellipse cx="578" cy="70" rx="38" ry="18" fill="#fef3c7" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="578" y="75" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">idm_key</text>
+
+                <!-- Payment Gateway Boxes -->
+                <rect x="498" y="136" width="136" height="32" rx="5" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+                <text x="566" y="157" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#92400e" text-anchor="middle">Payment Gateway</text>
+                <rect x="498" y="182" width="136" height="32" rx="5" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+                <text x="566" y="203" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#92400e" text-anchor="middle">Payment Gateway</text>
+
+                <!-- Arrows Consumers -> Payment Gateways -->
+                <line x1="414" y1="116" x2="496" y2="148" stroke="#8c1c1c" stroke-width="1.5"/>
+                <polygon points="492,143 498,149 489,150" fill="#8c1c1c"/>
+                <line x1="414" y1="152" x2="496" y2="195" stroke="#8c1c1c" stroke-width="1.5"/>
+                <polygon points="492,190 498,196 489,197" fill="#8c1c1c"/>
+                <line x1="414" y1="188" x2="496" y2="156" stroke="#8c1c1c" stroke-width="1.5"/>
+
+                <!-- Right batch range bar: 59-65, 58 [0][1][ ][ ][ ] 68 -->
+                <text x="646" y="114" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">59-65</text>
+                <line x1="638" y1="120" x2="725" y2="120" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="644" y="148" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">58</text>
+                <text x="708" y="148" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">68</text>
+                <text x="644" y="168" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a">0</text>
+                <text x="658" y="168" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a">1</text>
+                <rect x="668" y="156" width="14" height="16" rx="2" fill="#fff" stroke="#1e3a5f" stroke-width="1.1"/>
+                <rect x="685" y="156" width="14" height="16" rx="2" fill="#fff" stroke="#1e3a5f" stroke-width="1.1"/>
+                <rect x="702" y="156" width="14" height="16" rx="2" fill="#fff" stroke="#1e3a5f" stroke-width="1.1"/>
+                <rect x="719" y="156" width="14" height="16" rx="2" fill="#fff" stroke="#1e3a5f" stroke-width="1.1"/>
+            </svg>
+        </div>
+
+        <h2 class="section">10. What Is the Right Idempotency Key? (Interview Q!)</h2>
+        <p>When you say <em>"I will attach a unique idempotency key to every event"</em>, the interviewer will immediately ask: <span class="highlight"><strong>"What exact field will you use as the idempotency key?"</strong></span></p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Candidate Key</th>
+                    <th style="width:14%;">Good Key?</th>
+                    <th style="width:62%;">Why / Why Not</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong><code>customerId</code> / <code>clientId</code></strong></td>
+                    <td><span class="highlight">&#10060; NO</span></td>
+                    <td>A single customer can initiate <strong>multiple refunds</strong> over time (different orders). Using <code>customerId</code> would wrongly block valid future refunds!</td>
+                </tr>
+                <tr>
+                    <td><strong><code>orderId</code></strong></td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">&#9989; YES</span></td>
+                    <td>Every purchased item/order has a <strong>single, unique <code>orderId</code></strong> across the entire platform. Using <code>orderId</code> (or a unique refund key like <code>refund_1234</code>) ensures each refund runs <strong>only once!</strong></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout blue">
+            <div class="callout-title">How the Consumer Stops Duplicates Using a Database</div>
+            <p>We update our consumer logic: once an event is consumed and payment succeeds, we <strong>open a database connection</strong> and store that refund's idempotency key as processed. On the next poll, if that same key arrives again &rarr; check DB &rarr; <strong>already processed &rarr; DROP IT</strong> (do NOT call the Payment Gateway again!).</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">11. Whiteboard Diagram Part D &mdash; All 3 JSON Event Payloads</h2>
+        <p>Exact JSON dummy objects from the whiteboard &amp; transcript showing how <code>refund_idmp</code> identifies duplicates:</p>
+
+        <div class="two-col">
+            <div class="code-block" style="font-size:11.5px; line-height:16px;"><span class="comment">// Payload 1: Offset 58 (FAILED first, then retried)</span>
+{
+  "topic": "refund-events",
+  "partition": 3,
+  "offset": 58,
+  <span class="highlight">"refund_idmp": "refund_1234"</span>,
+  "value": {
+    "eventId": "evt-9001",
+    "type": "RefundRequested",
+    "paymentId": "pay_481",
+    "amountMinor": 100000,
+    "currency": "INR"
+  }
+} <span class="highlight">-&gt; PROCEED</span></div>
+
+            <div class="code-block" style="font-size:11.5px; line-height:16px;"><span class="comment">// Payload 2: Offset 59 (WITH idempotency key)</span>
+{
+  "topic": "refund-events",
+  "partition": 3,
+  "offset": 59,
+  <span class="highlight">"refund_idmp": "refund_1234"</span>,
+  "value": {
+    "eventId": "evt-9002",
+    "type": "RefundRequested",
+    "paymentId": "pay_483",
+    "amountMinor": 10000,
+    "currency": "INR"
+  }
+} <span class="highlight">-&gt; PROCEED (if unseen) / SKIP (if seen!)</span></div>
+        </div>
+
+        <div class="code-block" style="font-size:11.5px; line-height:16px; max-width:52%;"><span class="comment">// Payload 3: Offset 59 (BEFORE adding idempotency key)</span>
+{
+  "topic": "refund-events",
+  "partition": 3,
+  "offset": 59,
+  "value": {
+    "eventId": "evt-9002",
+    "type": "RefundRequested",
+    "paymentId": "pay_483",
+    "amountMinor": 10000,
+    "currency": "INR"
+  }
+} <span class="highlight">-&gt; PROCEED (no key to catch duplicate!)</span></div>
+
+        <ul>
+            <li>Each JSON payload contains metadata: <code>topic</code>, <code>partition</code>, <code>offset</code>, and nested <code>value</code> (<code>eventId</code>, <code>type</code>, <code>paymentId</code>, <code>amountMinor</code>, <code>currency</code>).</li>
+            <li>When batch <code>58&ndash;68</code> is re-sent because offset <strong>58</strong> failed, offset <strong>58</strong>, <strong>59</strong>, and <strong>60</strong> all arrive together again.</li>
+            <li>Offset <strong>58</strong> gets processed by the Payment Gateway (and if it succeeds this time, marked successful).</li>
+            <li>Offset <strong>59</strong> already succeeded in the previous batch &rarr; with <code>refund_idmp</code> attached, the consumer detects it as a <strong>duplicate transaction</strong> and skips it!</li>
+        </ul>
+
+        <h2 class="section">12. Whiteboard Pseudocode &amp; Step-by-Step Consumer Flow</h2>
+        <div class="two-col">
+            <div class="code-block" style="font-size:13px; line-height:21px; border-left-color:#2f6b3a;"><span class="comment">// Exact Pseudocode from Whiteboard:</span>
+1. event 1st -&gt; consumer
+2. if (idm_key)
+       skip
+   add(idm_key) status: processing
+   send(payment_gateway)
+
+status: successful</div>
+
+            <div class="box" style="margin:8px 0;">
+                <h3 class="subsection" style="margin-top:0;">Flow Walkthrough</h3>
+                <ol style="font-size:13px; line-height:21px;">
+                    <li>Event arrives from Kafka at the consumer.</li>
+                    <li>Check DB: does <code>idm_key</code> already exist?</li>
+                    <li><strong>YES:</strong> <strong>SKIP</strong> (do NOT call Payment Gateway).</li>
+                    <li><strong>NO:</strong> Insert <code>idm_key</code> with <code>status: processing</code>.</li>
+                    <li>Send event to <strong>Payment Gateway</strong>.</li>
+                    <li>Gateway sends ACK &rarr; update DB to <code>status: successful</code> (refund credited!).</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">13. Edge-Case Failure Scenarios (Interview Deep Dive!)</h2>
+        <div class="callout">
+            <div class="callout-title">Scenario 1: Payment Gateway Crashes BEFORE Sending ACK Back!</div>
+            <ol>
+                <li>Consumer inserts <code>idm_key</code> with <code>status: processing</code> and calls Payment Gateway.</li>
+                <li>Payment Gateway processes the payment, but <strong>crashes before sending ACK</strong> to the consumer.</li>
+                <li>In Consumer's DB, status stays stuck at <code>processing</code> &rarr; request <strong>times out</strong>!</li>
+                <li>Consumer retries and sends the request <strong>again</strong> to the Payment Gateway.</li>
+                <li><strong>How is double refund prevented?</strong> The Payment Gateway checks <strong>its OWN internal database</strong> using the same <code>idm_key</code>, sees the payment already succeeded, and does <strong>NOT</strong> debit/credit the bank twice!</li>
+            </ol>
+        </div>
+
+        <div class="callout blue">
+            <div class="callout-title">Golden Principle: Every Async Service Keeps Its Own Idempotency DB</div>
+            <ul>
+                <li><strong>Refund Consumer</strong> keeps an internal DB with <code>idm_key</code> so <em>it</em> doesn't process twice.</li>
+                <li><strong>Payment Gateway</strong> ALSO keeps an internal DB with <code>idm_key</code> so <em>it</em> doesn't execute a double bank transaction!</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 ============ -->
+    <div class="page">
+        <h2 class="section">14. Other Possible Failure Scenarios Mentioned in Video</h2>
+        <p>Logically, several edge-case failure combinations can occur across the Consumer, DB, and Payment Gateway:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:28%;">Failure Scenario</th>
+                    <th style="width:34%;">What Goes Wrong</th>
+                    <th style="width:38%;">How Idempotency Handles It</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Duplicate poll from Kafka</strong><br>(e.g., offset 59&ndash;65)</td>
+                    <td>Batch failed at 58, so 59&ndash;65 are re-delivered to consumer.</td>
+                    <td>Consumer checks its DB &rarr; sees <code>idm_key</code> &rarr; <strong>skips</strong> calling Payment Gateway.</td>
+                </tr>
+                <tr>
+                    <td><strong>PG crashes before ACK</strong><br>(timeout on consumer)</td>
+                    <td>Consumer status stuck at <code>processing</code>; consumer retries.</td>
+                    <td>PG checks <strong>its own internal DB</strong> for <code>idm_key</code> &rarr; avoids double bank credit.</td>
+                </tr>
+                <tr>
+                    <td><strong>Consumer calls PG, fails to update its own DB</strong></td>
+                    <td>Payment succeeded at PG, but consumer DB still shows <code>processing</code> / missing.</td>
+                    <td>On retry, PG's own <code>idm_key</code> check catches it &amp; returns the previous success safely.</td>
+                </tr>
+                <tr>
+                    <td><strong>PG updates its DB, fails to send ACK back</strong></td>
+                    <td>PG completed &amp; recorded payment, network drops ACK response.</td>
+                    <td>Consumer retries with same <code>idm_key</code> &rarr; PG returns cached/stored result without re-charging.</td>
+                </tr>
+            </tbody>
+        </table>
+        <p class="small-note">Instructor mentions listing the full catalog of scenarios, idempotency definitions, and mitigations in documentation on his website (<strong>Interview with Bunny</strong>).</p>
+
+        <h2 class="section">15. Next Video Teaser &mdash; Outbox Design Pattern</h2>
+        <div class="callout green">
+            <div class="callout-title">Coming Up Next in System Design Fundamentals</div>
+            <p><strong>Outbox Design Pattern:</strong> Another crucial pattern whenever you introduce Kafka or a message broker into your system. <em>What is the Outbox Design Pattern, and why do we need it?</em> &rarr; Covered in the next video!</p>
+        </div>
+
+        <h2 class="section" id="cheatsheet">16. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%;">Concept</th>
+                    <th style="width:74%;">One-Line Summary</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong><code>__consumer_offsets</code></strong></td><td>Internal Kafka topic storing bookmark offset per <strong>Consumer Group + Partition</strong> (not Consumer ID/IP).</td></tr>
+                <tr><td><strong>Batch Consumption</strong></td><td>Consumers read in batches (e.g., <code>Batch: 10</code>, offsets 55&ndash;65 &rarr; ACK 66 on happy path).</td></tr>
+                <tr><td><strong>Partial Failure</strong></td><td>If offset 58 fails even after retries, ACK <code>58</code> &rarr; next batch <code>58&ndash;68</code> re-sends <code>59&ndash;65</code>!</td></tr>
+                <tr><td><strong>Idempotent</strong></td><td>Performing an operation multiple times produces the effect <strong>only once</strong> (<code>100 + 50 &times; 3 = 150</code>).</td></tr>
+                <tr><td><strong>Idempotency Key</strong></td><td>Unique identifier (<code>idm_key</code> / <code>orderId</code>, <strong>NOT</strong> <code>customerId</code>) attached to every event &amp; retry.</td></tr>
+                <tr><td><strong>State Machine</strong></td><td>Check DB &rarr; if exists skip &rarr; insert <code>status: processing</code> &rarr; call PG &rarr; update <code>status: successful</code>.</td></tr>
+                <tr><td><strong>Dual DB Check</strong></td><td>Both <strong>Consumer</strong> and <strong>Payment Gateway</strong> maintain their own idempotency DB.</td></tr>
+                <tr><td><strong>Dead Letter Queue</strong></td><td><code>deadqueue</code> topic shown alongside <code>__consumer_offsets</code> on the whiteboard.</td></tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>Interview with Bernie</code> &rarr; <strong>Interview with Bunny</strong><br>
+                &bull; <code>ideal consumer</code> &rarr; <strong>idle consumer</strong><br>
+                &bull; <code>payment gate</code> &rarr; <strong>Payment Gateway</strong><br>
+                &bull; <code>pool request</code> &rarr; <strong>poll request</strong><br>
+                &bull; <code>58 to 56</code> (slip) &rarr; <strong>58 to 68</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers &amp; IDs:</strong><br>
+                &bull; Bookmark example: <strong>54 done &rarr; bookmark 55</strong><br>
+                &bull; Batch size: <strong>10</strong> (Happy: <strong>55&ndash;65 &rarr; ACK 66</strong>)<br>
+                &bull; Failed offset: <strong>58</strong> &bull; Dup window: <strong>59&ndash;65</strong> &bull; Next: <strong>58&ndash;68</strong><br>
+                &bull; Wallet: <strong>100 + 50 &rarr; 150</strong><br>
+                &bull; Sample key: <code>refund_1234</code> | <code>evt-9001</code>/<code>evt-9002</code> | <code>pay_481</code>/<code>pay_483</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Idempotency in Kafka &bull; Revision Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

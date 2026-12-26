@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 10: Database Optimization</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture9.html">Prev: Choose DB</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 10 &mdash; Database Optimization (Indexing, Partitioning, Replication, Sharding)</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">How to Improve Performance<br><span style="font-size:30px;">of the Database?</span></div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 10 &mdash; InterviewWithBunny &bull; Complete notes from <code>imporovePerformance.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. Recap &amp; Why DB Optimization Matters (NFR)</h2>
+        <p>In <a href="lecture8.html" style="color:#8c1c1c; font-weight:700;">Lecture 8</a> &amp; <a href="lecture9.html" style="color:#8c1c1c; font-weight:700;">Lecture 9</a>, we learned data types, DB types, and how to pick the right database. However, <strong>no matter how perfect your database choice is</strong>, once your business grows massively, queries slow down! Optimizing DB performance is a core <strong>Non-Functional Requirement (NFR)</strong>.</p>
+
+        <h2 class="section">2. Whiteboard Diagram Part A &mdash; Traffic Ladder &amp; 6 Steps</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 245" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="10" y="18" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">How to Improve Performance of the database?</text>
+
+                <!-- User Onboarding Svc -->
+                <rect x="20" y="54" width="128" height="44" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="84" y="73" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Onboarding</text>
+                <text x="84" y="88" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Svc</text>
+
+                <!-- Arrows to 3 UserDB ovals -->
+                <line x1="148" y1="68" x2="218" y2="54" stroke="#8c1c1c" stroke-width="1.6"/>
+                <polygon points="214,51 222,53 216,58" fill="#8c1c1c"/>
+                <text x="184" y="50" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">write</text>
+
+                <line x1="148" y1="78" x2="218" y2="96" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="148" y1="88" x2="218" y2="136" stroke="#1e3a5f" stroke-width="1.4"/>
+
+                <!-- Master UserDB -->
+                <text x="260" y="28" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">(master)</text>
+                <ellipse cx="260" cy="54" rx="40" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="260" y="58" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">UserDB</text>
+                <text x="348" y="34" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">1000 req/sec</text>
+
+                <!-- Slave 1 UserDB -->
+                <ellipse cx="260" cy="96" rx="40" ry="20" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="260" y="100" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <text x="308" y="114" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">(Slave) 1000 req/sec</text>
+
+                <!-- Slave 2 UserDB -->
+                <ellipse cx="260" cy="138" rx="40" ry="20" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="260" y="142" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <text x="210" y="170" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">1000 req/sec (Slave)</text>
+
+                <!-- 6 Optimization Steps List -->
+                <text x="415" y="42" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a">1 Million</text>
+                <text x="415" y="60" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">1. QUERY Optimisation</text>
+                <text x="415" y="76" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">2. Indexing (READ)</text>
+                <text x="415" y="92" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">3. Vertical Scaling</text>
+                <text x="415" y="108" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">4. Replication (Read)</text>
+                <text x="415" y="124" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">5. Partition</text>
+                <text x="415" y="140" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">6. Sharding</text>
+
+                <!-- Arrow from 5. Partition to 5 stacked partition rectangles -->
+                <line x1="508" y1="120" x2="606" y2="76" stroke="#8c1c1c" stroke-width="1.5"/>
+                <polygon points="602,74 610,74 606,80" fill="#8c1c1c"/>
+                <rect x="614" y="34" width="106" height="18" rx="3" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="614" y="58" width="106" height="18" rx="3" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="614" y="82" width="106" height="18" rx="3" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="614" y="106" width="106" height="18" rx="3" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="614" y="130" width="106" height="18" rx="3" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.3"/>
+
+                <!-- Exact 7-step traffic ladder -->
+                <rect x="14" y="178" width="712" height="62" rx="6" fill="#f9fafb" stroke="#9ca3af" stroke-dasharray="4,2"/>
+                <text x="26" y="195" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">1. 100 Req/Sec   &nbsp;&nbsp; 2. 1000 Req/sec &nbsp;&nbsp; 3. 1500 req/sec &nbsp;&nbsp; 4. 1800 req/sec</text>
+                <text x="26" y="213" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">5. 2000 req/sec  &nbsp;&nbsp; 6. 2500 req/sec <tspan font-weight="bold" fill="#8c1c1c">(20% registration (Write) + 80% login/fetch (Read))</tspan></text>
+                <text x="26" y="231" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a">7. 5000 req/sec</text>
+            </svg>
+        </div>
+
+        <h2 class="section">3. Scenario Setup &amp; Step 1: Query Optimization</h2>
+        <ul>
+            <li><strong>Service:</strong> <strong>User Onboarding Service</strong> backed by a simple <strong>Postgres</strong> (or MySQL) DB with <em>default settings</em> (zero optimization).</li>
+            <li><strong>Two Flows:</strong> (1) <strong>Registration = Write flow</strong>, (2) <strong>Login / validate credentials = Read flow</strong>.</li>
+            <li><strong>At <code>100 req/sec</code>:</strong> Launch traffic &mdash; works flawlessly, zero lag, happy customers!</li>
+            <li><strong>At <code>1,000 req/sec</code>:</strong> Business flourishes! Small, nominal lag appears during login <em>(ballpark arbitrary number &mdash; depends on server hardware)</em>.</li>
+            <li><strong>At <code>1,500 req/sec</code>:</strong> Both registration and login become <strong>very slow</strong> &rarr; customers complain!</li>
+        </ul>
+
+        <div class="box">
+            <h3 class="subsection" style="margin-top:0;">Optimization #1: Query Optimization (Fix the SQL First!)</h3>
+            <p>Change <em>how</em> the SQL query is written &mdash; avoid fetching unnecessary columns!</p>
+            <div class="code-block" style="font-size:12px; line-height:17px; margin:4px 0;"><span class="comment">// &#10060; BEFORE: pulls entire row just to check password!</span>
+SELECT * FROM UserDB WHERE emailId = 'xyz';
+
+<span class="comment">// &#9989; AFTER: fetch ONLY the column you actually need!</span>
+SELECT password FROM UserDB WHERE emailId = 'xyz';</div>
+            <p class="small-note">Fetching fewer columns is much faster than <code>SELECT *</code>, though as traffic keeps rising, query optimization alone won't save you.</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 10 &bull; Database Optimization</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. Step 2: Indexing (READ Optimization via B-Tree!)</h2>
+        <p>Suppose your <code>UserDB</code> now holds <strong>1 Million records</strong> and you run:</p>
+        <div class="code-block" style="font-size:12.5px; line-height:18px; margin:4px 0;">select name, profile_img, address from UserDB where emailId = 'asda@gmail.com'</div>
+
+        <div class="two-col">
+            <div class="callout" style="margin:2px 0;">
+                <div class="callout-title">&#10060; Without Index: Full Table Scan</div>
+                <p>Database performs a linear scan over all <strong>1 million rows</strong> &rarr; worst-case complexity: <span class="highlight">O(N)</span>!</p>
+            </div>
+            <div class="callout green" style="margin:2px 0;">
+                <div class="callout-title">&#9989; With Index (B-Tree): Logarithmic Search</div>
+                <p>Like the <strong>index at the back of a book</strong> (keywords A&hellip;Z), keys are stored <strong>sorted in a B-Tree</strong> &rarr; complexity drops to <span class="highlight">O(log N)</span>!</p>
+            </div>
+        </div>
+
+        <h3 class="subsection">Whiteboard Diagram Part B &mdash; Exact B-Tree Structure</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 245" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Root Page -->
+                <rect x="315" y="4" width="110" height="24" rx="4" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+                <text x="370" y="20" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Root Page</text>
+                <text x="370" y="41" font-family="Kalam, cursive" font-size="14" fill="#8c1c1c" text-anchor="middle">&darr;</text>
+
+                <!-- Level 1: Root Node 1 - 1000 -->
+                <rect x="310" y="44" width="120" height="30" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="370" y="57" font-family="Courier New, monospace" font-size="10" fill="#8c1c1c" text-anchor="middle">Index Node</text>
+                <text x="370" y="69" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1 - 1000</text>
+                <text x="456" y="62" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c">Root Node</text>
+
+                <!-- Arrows L1 -> L2 -->
+                <line x1="340" y1="74" x2="270" y2="96" stroke="#1e3a5f" stroke-width="1.6"/>
+                <line x1="400" y1="74" x2="470" y2="96" stroke="#1e3a5f" stroke-width="1.6"/>
+
+                <!-- Level 2: 1-500 <-> 501-1000 -->
+                <rect x="200" y="96" width="110" height="30" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="255" y="109" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Index Node</text>
+                <text x="255" y="121" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1 - 500</text>
+                <text x="370" y="115" font-family="Kalam, cursive" font-size="14" fill="#8c1c1c" text-anchor="middle">&harr;</text>
+                <rect x="430" y="96" width="110" height="30" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="485" y="109" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Index Node</text>
+                <text x="485" y="121" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">501 - 1000</text>
+                <text x="562" y="115" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a">Index Nodes</text>
+
+                <!-- Arrows L2 -> L3 -->
+                <line x1="230" y1="126" x2="140" y2="148" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="280" y1="126" x2="310" y2="148" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="460" y1="126" x2="430" y2="148" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="510" y1="126" x2="600" y2="148" stroke="#1e3a5f" stroke-width="1.4"/>
+
+                <!-- Level 3: 4 Index Nodes -->
+                <rect x="85" y="148" width="110" height="30" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="140" y="161" font-family="Courier New, monospace" font-size="9" fill="#1e3a5f" text-anchor="middle">Index Node</text>
+                <text x="140" y="173" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1 - 250</text>
+
+                <rect x="255" y="148" width="110" height="30" rx="4" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="310" y="161" font-family="Courier New, monospace" font-size="9" fill="#8c1c1c" text-anchor="middle">Index Node</text>
+                <text x="310" y="173" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">251 - 500</text>
+
+                <rect x="375" y="148" width="110" height="30" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="430" y="161" font-family="Courier New, monospace" font-size="9" fill="#1e3a5f" text-anchor="middle">Index Node</text>
+                <text x="430" y="173" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">501 - 750</text>
+
+                <rect x="545" y="148" width="110" height="30" rx="4" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="600" y="161" font-family="Courier New, monospace" font-size="9" fill="#1e3a5f" text-anchor="middle">Index Node</text>
+                <text x="600" y="173" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">751 - 1000</text>
+                <text x="668" y="166" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a">Index Nodes</text>
+
+                <!-- Level 4: 8 Leaf Nodes -->
+                <rect x="6" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="49" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="49" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1,2,...125</text>
+
+                <rect x="97" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="140" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="140" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">126,127,...250</text>
+
+                <rect x="188" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="231" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="231" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">251,252,...375</text>
+
+                <rect x="279" y="200" width="86" height="34" rx="4" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="322" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#8c1c1c" text-anchor="middle">Leaf Node</text>
+                <text x="322" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">376,377,...500</text>
+
+                <rect x="370" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="413" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="413" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">501,502,...625</text>
+
+                <rect x="461" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="504" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="504" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">626,627,...750</text>
+
+                <rect x="552" y="200" width="86" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="595" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="595" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">751,752,...875</text>
+
+                <rect x="643" y="200" width="90" height="34" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="688" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">Leaf Node</text>
+                <text x="688" y="227" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">876,877,...1000</text>
+
+                <!-- Tiny vertical connectors L3->L4 -->
+                <line x1="115" y1="178" x2="49" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="155" y1="178" x2="140" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="285" y1="178" x2="231" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="322" y1="178" x2="322" y2="200" stroke="#8c1c1c" stroke-width="1.6"/>
+                <line x1="413" y1="178" x2="413" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="450" y1="178" x2="504" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="585" y1="178" x2="595" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+                <line x1="625" y1="178" x2="688" y2="200" stroke="#2f6b3a" stroke-width="1.2"/>
+            </svg>
+        </div>
+
+        <p><strong>Lookup Walkthrough (finding user ID <code>376</code>):</strong> Start at <code>1&ndash;1000</code> &rarr; <code>376 &le; 500</code> (ignore right half <code>501&ndash;1000</code>!) &rarr; go to <code>1&ndash;500</code> &rarr; pick <code>251&ndash;500</code> &rarr; land on leaf <code>376, 377, &hellip; 500</code> in <strong>O(log N)</strong>! <em>(Transcript also mentions checking 267 in the same 251&ndash;500 range.)</em></p>
+
+        <div class="callout">
+            <div class="callout-title">&#9888;&#65039; Critical Trade-Off of Indexing: Faster Reads, Slower Writes!</div>
+            <p>Indexing optimizes <strong>READ latency</strong> (<code>O(N) &rarr; O(log N)</code>), <strong>NOT inserts/writes!</strong> Every time you write/insert a row, the DB must <strong>rebuild/rebalance the B-Tree</strong> &rarr; so indexing <strong>increases WRITE latency!</strong></p>
+        </div>
+
+        <h2 class="section">5. Step 3: Vertical Scaling (<code>1,800 &rarr; 2,000 req/sec</code>)</h2>
+        <ul>
+            <li>At <strong><code>1,800 req/sec</code></strong>: Reads are now blazing fast, but <strong>write queries still lag</strong>.</li>
+            <li>At <strong><code>2,000 req/sec</code></strong>: Upgrade the database server hardware (bigger CPU/RAM machine) &rarr; <span class="highlight">Vertical Scaling</span> so more threads run concurrently.</li>
+            <li><strong>Hard limit:</strong> At <strong><code>2,500 req/sec</code></strong>, you hit AWS/Azure's <strong>maximum server size</strong> &mdash; vertical scaling cannot grow infinitely!</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 10 &bull; Database Optimization</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. Step 4: Read Replication (Master&ndash;Slave at <code>2,500 req/sec</code>)</h2>
+        <p>Before blindly throwing money at hardware, your developer shares a huge insight about those <strong>2,500 req/sec</strong>:</p>
+        <div class="box center">
+            <p><strong>2,500 req/sec</strong> = <span class="highlight">20% Registration (Write)</span> &nbsp;+&nbsp; <span style="color:#2f6b3a; font-weight:700;">80% Login / Fetch Metadata (Read)</span></p>
+        </div>
+        <p>So don't waste effort scaling writes further &mdash; solve the <strong>80% READ bottleneck</strong> with <span class="highlight">Read Replication (Master&ndash;Slave Architecture)</span>!</p>
+        <ul>
+            <li><strong>Master DB (Primary):</strong> Handles <strong>ALL WRITE requests</strong> (capacity example: <code>1,000 write req/sec</code>).</li>
+            <li><strong>Slave DBs (Read Replicas):</strong> Duplicate copies of the data &mdash; handle <strong>ALL READ requests</strong>! With <strong>2 slaves</strong> (each <code>1,000 req/sec</code>), read capacity jumps to <strong><code>2,000 read req/sec</code></strong> + <strong><code>1,000 write req/sec</code></strong>!</li>
+            <li><strong>Added Bonus &mdash; High Availability &amp; Less Data Loss:</strong> If one slave DB gets deleted/crashes, the other slave still holds a copy of all the data!</li>
+        </ul>
+
+        <div class="callout">
+            <div class="callout-title">Problem with Master&ndash;Slave: Data Inconsistency!</div>
+            <p>At time <strong>T<sub>0</sub></strong>, a write hits the <strong>Master</strong>. At time <strong>T<sub>1</sub></strong>, a read hits a <strong>Slave</strong> &mdash; if the data hasn't been copied yet, it's <strong>missing on the Slave (inconsistency)!</strong></p>
+            <ul>
+                <li><strong>Option A &mdash; Application-Level Write (3 writes):</strong> Write to Master AND both Slaves simultaneously. Strong consistency near T<sub>0</sub>, <em>but</em> slows down onboarding (3 writes!).</li>
+                <li><strong>Option B &mdash; Silent Backend Replication (Preferred):</strong> Built-in DB background job copies Master &rarr; Slaves automatically.</li>
+            </ul>
+        </div>
+
+        <h2 class="section">7. Step 5: Partitioning (at <code>5,000 req/sec</code>!)</h2>
+        <p>At global scale (Facebook / Instagram / Amazon &mdash; <strong><code>5,000 req/sec</code></strong>), even replication hits its limits. Remember: <strong>Replication COPIES all 10M rows to every slave</strong>. <span class="highlight">Partitioning</span> does the opposite &mdash; it <strong>SPLITS the data into smaller chunks!</strong></p>
+
+        <div class="two-col">
+            <div class="box" style="font-family:'Courier New',monospace; font-size:12px; line-height:20px;">
+                <strong>Exact Whiteboard Ranges:</strong><br>
+                <code>[ 1 million ] - partition</code><br>
+                <code>[ 1+ - 2mi ]  - partition</code><br>
+                <span class="small-note" style="font-family:'Kalam',cursive;">(e.g., 10M rows &rarr; 10 chunks of 1M each!)</span>
+            </div>
+            <div class="box" style="font-size:13px; line-height:20px;">
+                <strong>Example Partition Key (Email ID):</strong><br>
+                Emails starting with <code>A</code> &rarr; Partition A<br>
+                Emails starting with <code>B</code> &rarr; Partition B<br>
+                Query skips irrelevant partitions &rarr; <strong>much faster reads!</strong>
+            </div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">&#9888;&#65039; 2 Partitioning Warnings from Video</div>
+            <ul>
+                <li><strong>Pick the right Partition Key!</strong> Match your <code>WHERE</code> clause / query key (single or candidate key). A <em>wrong</em> partition key drastically <strong>degrades</strong> performance!</li>
+                <li><strong>Don't over-partition or over-index!</strong> Too many partition keys or index keys on one table downgrade overall performance.</li>
+            </ul>
+        </div>
+
+        <h2 class="section">8. Step 6: Sharding (vs. Partitioning) + Whiteboard Ovals</h2>
+        <p><strong>Partitioning &ne; Sharding!</strong> They work hand-in-hand, yet mean different things:</p>
+        <ul>
+            <li><strong>Partitioning:</strong> Splitting the <strong>DATA</strong> into logical segments (multiple partitions can still live on <strong>1 single server/shard</strong>!).</li>
+            <li><strong>Sharding:</strong> Splitting the <strong>DATABASE across multiple separate SERVERS (nodes)</strong>! Putting each partition on its own server creates <strong>N shards</strong>.</li>
+        </ul>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 680 118" xmlns="http://www.w3.org/2000/svg" style="width:94%; display:block; margin:2px auto;">
+                <!-- 5 Shard ovals matching the whiteboard layout -->
+                <ellipse cx="145" cy="30" rx="68" ry="24" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="108" y="25" width="74" height="10" rx="2" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="145" y="48" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Shard 1 (P1)</text>
+
+                <ellipse cx="365" cy="28" rx="68" ry="24" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="328" y="23" width="74" height="10" rx="2" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="365" y="46" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Shard 2 (P2)</text>
+
+                <ellipse cx="565" cy="54" rx="84" ry="28" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="518" y="49" width="94" height="10" rx="2" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="565" y="75" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Shard 3 (P3)</text>
+
+                <ellipse cx="135" cy="86" rx="76" ry="26" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="92" y="81" width="86" height="10" rx="2" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="135" y="106" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Shard 4 (P4)</text>
+
+                <ellipse cx="380" cy="86" rx="76" ry="26" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="337" y="81" width="86" height="10" rx="2" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="380" y="106" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">Shard 5 (P5)</text>
+            </svg>
+        </div>
+
+        <p class="small-note center"><strong>Rule:</strong> 1 or multiple partitions can sit on <strong>1 single shard</strong>, but splitting a database across multiple servers = <strong>Sharding</strong> (not vice-versa!).</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 10 &bull; Database Optimization</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">9. Summary Cheat Sheet &mdash; The 6 DB Optimization Steps</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:6%;">#</th>
+                    <th style="width:22%;">Technique</th>
+                    <th style="width:16%;">Helps</th>
+                    <th style="width:32%;">How It Works</th>
+                    <th style="width:24%;">Trade-Off / Gotcha</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="center"><strong>1</strong></td>
+                    <td><strong>Query Optimization</strong></td>
+                    <td>Read &amp; Write</td>
+                    <td>Select only needed columns (<code>SELECT password</code> vs <code>SELECT *</code>)</td>
+                    <td>Quick win, hits limits at scale</td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>2</strong></td>
+                    <td><strong>Indexing (B-Tree)</strong></td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">Read</span></td>
+                    <td>Sorted B-Tree drops full scan <code>O(N) &rarr; O(log N)</code></td>
+                    <td><span class="highlight">Slows writes</span> (rebalance B-Tree)</td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>3</strong></td>
+                    <td><strong>Vertical Scaling</strong></td>
+                    <td>Read &amp; Write</td>
+                    <td>Upgrade server CPU/RAM hardware</td>
+                    <td>Hard ceiling on AWS/Azure</td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>4</strong></td>
+                    <td><strong>Replication (M&ndash;S)</strong></td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">Read + HA</span></td>
+                    <td>1 Master (writes) + N Slaves (80% reads)</td>
+                    <td><strong>T<sub>0</sub>&ndash;T<sub>1</sub> inconsistency</strong>; 3 writes slow</td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>5</strong></td>
+                    <td><strong>Partitioning</strong></td>
+                    <td>Read &amp; Write</td>
+                    <td>Split 10M rows into 1M chunks by partition key</td>
+                    <td>Wrong key hurts; don't over-partition</td>
+                </tr>
+                <tr>
+                    <td class="center"><strong>6</strong></td>
+                    <td><strong>Sharding</strong></td>
+                    <td>Scale-Out</td>
+                    <td>Distribute partitions across separate servers</td>
+                    <td>Highest operational complexity</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Next Video Teaser &mdash; Lecture 11: Caching &amp; CDN</div>
+            <p>There is one more huge optimization: <strong>Caching</strong>! Unlike the 6 steps above (which optimize the DB itself), caching is an <em>external layer</em> that <strong>reduces load hitting the database</strong>! Covered next in <strong>Lecture 11</strong>.</p>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>select start</code> &rarr; <strong><code>SELECT *</code></strong><br>
+                &bull; <code>B3</code> &rarr; <strong>B-Tree</strong><br>
+                &bull; <code>rich operations / slim / stream</code> &rarr; <strong>read ops / slave</strong><br>
+                &bull; <code>shredding / Shrading</code> &rarr; <strong>Sharding</strong><br>
+                &bull; <code>wear clause</code> &rarr; <strong><code>WHERE</code> clause</strong><br>
+                &bull; <code>cashing</code> &rarr; <strong>Caching</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Traffic steps: <strong>100 &rarr; 1K &rarr; 1.5K &rarr; 1.8K &rarr; 2K &rarr; 2.5K &rarr; 5K req/s</strong><br>
+                &bull; Read/Write split at 2.5K: <strong>20% Write + 80% Read</strong><br>
+                &bull; Master capacity: <strong>1K write/s</strong> | 2 Slaves: <strong>2K read/s</strong><br>
+                &bull; Table size: <strong>1M rows</strong> | Partition: <strong>1M chunks</strong><br>
+                &bull; B-Tree example: <strong>1&ndash;1000</strong> (lookup ID <strong>376 / 267</strong>)
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 10 &bull; Database Optimization &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>

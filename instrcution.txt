@@ -1,0 +1,41 @@
+I'm attaching/pasting the transcript of a DSA video below. Create comprehensive, 
+beginner-friendly handwritten-style notes from it, as if I'm a student learning 
+this topic for the first time.
+
+OUTPUT FORMAT:
+- Build it as an HTML file matching my existing notebook template style: 
+  white A4 pages with light-blue horizontal ruled lines, navy "pen" body text, 
+  dark red headings/underlines/boxes, arrow-flow diagrams, boxed callouts, 
+  and tables — same visual style as my previous system-design-handbook pages.
+- Multi-page, print-ready A4 (210mm x 297mm), proper top/bottom margins like 
+  an actual notebook page (not edge-to-edge text).
+- Topic title only on the first page of the topic, not repeated on every page.
+- Add "Page N" in the bottom corner of each page.
+
+CONTENT RULES — extract EVERYTHING relevant from the transcript, don't summarize away detail:
+1. Cover every concept, definition, and explanation the instructor gives, in the 
+   order taught — don't skip anything a first-time learner would need.
+2. Include every example, edge case, and "gotcha" the instructor calls out.
+3. For any algorithm/data structure discussed, include:
+   - Plain-language definition + why it's needed / what problem it solves
+   - Step-by-step dry run with a concrete example (numbers/array/tree as used 
+     in the video)
+   - Time & space complexity, with reasoning (not just the Big-O label)
+4. CODE: write ALL code in Java only, even if the video uses another language — 
+   translate it faithfully, keep variable names meaningful, add inline comments 
+   for non-obvious lines.
+5. DIAGRAMS: draw a diagram wherever it aids understanding — array/tree/graph 
+   states before & after an operation, pointer movement, recursion trees, 
+   call stacks, arrow-flow of an algorithm's steps. Use boxes + arrows in the 
+   established style, not plain prose, for anything spatial or sequential.
+6. Add a "Key Points" or "Common Mistakes" box per major topic — things the 
+   instructor explicitly warned about or emphasized.
+7. End with a summary page: key formulas/complexities table + a short recap 
+   list of everything covered, so it works as a quick revision sheet later.
+8. If the instructor compares multiple approaches (brute force vs optimized), 
+   show them side by side in a comparison table with trade-offs, not just 
+   sequential prose.
+
+Do not compress or skip material to save space — split across as many A4 
+pages as needed for full coverage. Prioritize completeness and clarity over 
+brevity.

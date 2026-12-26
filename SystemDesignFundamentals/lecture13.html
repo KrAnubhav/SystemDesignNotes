@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 13: Microservice Communication (Sync vs Async)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 13 &mdash; Microservice Communication (Sync vs Async)</span>
+            &nbsp;|&nbsp;
+            <a href="kafka.html">Next: Kafka Internals &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Microservice Communication</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 13 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture13.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. Recap of Previous Video (Lecture 12)</h2>
+        <p>In the last video, we learned in detail:</p>
+        <ul>
+            <li>What a <strong>Monolith</strong> service is, what a <strong>Modular Monolith</strong> is, what a <strong>Hybrid solution</strong> is, and what a <strong>Microservice</strong> is.</li>
+            <li>How to decide when a system should be deployed as a <strong>Microservice</strong> vs. a <strong>Monolith</strong>.</li>
+        </ul>
+
+        <h2 class="section">2. Why Microservice Communication Is Needed (Amazon Example)</h2>
+        <p>Before diving into <em>how</em> microservices talk to each other, let's see <em>why</em> distributed architectures exist in the first place &mdash; take a large-scale app like <strong>Amazon</strong>:</p>
+        <ul>
+            <li>Amazon has a huge number of customers/clients interacting with the business.</li>
+            <li>Different modules have <strong>very different traffic &amp; response times</strong> &mdash; e.g., the volume of <strong>Search</strong> traffic is far higher than the volume of <strong>Orders</strong> placed!</li>
+            <li>Therefore, each module must be <strong>deployed &amp; scaled independently</strong>.</li>
+        </ul>
+
+        <h3 class="subsection">What Happens If We Build Amazon as a Monolith?</h3>
+        <p>Suppose one single service &mdash; <strong>Amazon Backend Service</strong> &mdash; handles everything: user onboarding, product search, add to cart, checkout, and payments. Because traffic is huge, we scale it <strong>vertically &amp; horizontally</strong> behind a <strong>Load Balancer</strong> (so client requests distribute evenly across replicas).</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 148" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- Clients -->
+                <rect x="16" y="14" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="16" y="42" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="16" y="70" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="16" y="98" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="49" y="138" font-family="Kalam, cursive" font-size="11.5" fill="#4a5f7a" text-anchor="middle">Clients (Users)</text>
+
+                <!-- Arrows to LB -->
+                <line x1="82" y1="25" x2="128" y2="55" stroke="#1e3a5f" stroke-width="1.5"/>
+                <line x1="82" y1="53" x2="128" y2="62" stroke="#1e3a5f" stroke-width="1.5"/>
+                <line x1="82" y1="81" x2="128" y2="72" stroke="#1e3a5f" stroke-width="1.5"/>
+                <line x1="82" y1="109" x2="128" y2="82" stroke="#1e3a5f" stroke-width="1.5"/>
+
+                <!-- Load Balancer -->
+                <rect x="128" y="16" width="84" height="104" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="170" y="64" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load</text>
+                <text x="170" y="80" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Balancer</text>
+
+                <!-- Arrow to Monolith -->
+                <line x1="212" y1="68" x2="256" y2="68" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="256,63 266,68 256,73" fill="#8c1c1c"/>
+
+                <!-- Monolith Box -->
+                <rect x="266" y="12" width="186" height="114" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="359" y="34" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Amazon Monolith</text>
+                <text x="359" y="54" font-family="Kalam, cursive" font-size="11.5" fill="#7a2e2e" text-anchor="middle">Onboarding &bull; Search</text>
+                <text x="359" y="72" font-family="Kalam, cursive" font-size="11.5" fill="#7a2e2e" text-anchor="middle">Cart &bull; Checkout</text>
+                <text x="359" y="90" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Payments (&#9888; if DOWN, ALL down!)</text>
+                <text x="359" y="112" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">All in 1 Repo &amp; Deployment</text>
+
+                <!-- Split arrow -->
+                <line x1="454" y1="68" x2="496" y2="68" stroke="#2f6b3a" stroke-width="2.5"/>
+                <polygon points="496,62 508,68 496,74" fill="#2f6b3a"/>
+                <text x="478" y="58" font-family="Kalam, cursive" font-size="10.5" fill="#2f6b3a" text-anchor="middle">split!</text>
+
+                <!-- Microservices cluster -->
+                <rect x="508" y="12" width="198" height="114" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="607" y="32" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Microservices</text>
+                <rect x="522" y="42" width="80" height="22" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/><text x="562" y="57" font-family="Courier New, monospace" font-size="10" fill="#2f6b3a" text-anchor="middle">User Svc</text>
+                <rect x="612" y="42" width="80" height="22" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/><text x="652" y="57" font-family="Courier New, monospace" font-size="10" fill="#2f6b3a" text-anchor="middle">Search Svc</text>
+                <rect x="522" y="70" width="80" height="22" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/><text x="562" y="85" font-family="Courier New, monospace" font-size="10" fill="#2f6b3a" text-anchor="middle">Cart Svc</text>
+                <rect x="612" y="70" width="80" height="22" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/><text x="652" y="85" font-family="Courier New, monospace" font-size="10" fill="#2f6b3a" text-anchor="middle">Checkout</text>
+                <rect x="566" y="98" width="82" height="20" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.4"/><text x="607" y="112" font-family="Courier New, monospace" font-size="10" fill="#2f6b3a" text-anchor="middle">Payment Svc</text>
+            </svg>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">3 Problems with Keeping Amazon as a Monolith</div>
+            <ol>
+                <li><strong>Single failure breaks everything:</strong> If your DB or <strong>Payment server</strong> goes down, <em>every</em> request gets blocked in the payment service &rarr; the entire app goes in a toss!</li>
+                <li><strong>Cannot scale services independently:</strong> Search needs way more scaling than Checkout/Payments.</li>
+                <li><strong>Hard to maintain:</strong> All code lives in a single repo.</li>
+            </ol>
+        </div>
+
+        <p class="small-note"><strong>Prerequisite note from instructor:</strong> He already has a full, in-depth E-commerce (Amazon) high-level design video, but complete this <strong>System Design Fundamentals playlist first</strong> so the deep system design videos are easy to follow.</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Whiteboard Diagram Part A &mdash; Amazon Microservices</h2>
+        <p>Splitting the monolith logically into small, single-responsibility microservices (each owning its own relevant database):</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 272" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="12" y="18" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">Microservice Communication</text>
+
+                <!-- 4 Client boxes -> Load Balancer -->
+                <rect x="20" y="36" width="46" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="20" y="64" width="46" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="20" y="92" width="46" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="20" y="120" width="46" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <line x1="66" y1="47" x2="108" y2="72" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="66" y1="75" x2="108" y2="80" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="66" y1="103" x2="108" y2="90" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="66" y1="131" x2="108" y2="100" stroke="#1e3a5f" stroke-width="1.4"/>
+
+                <rect x="108" y="30" width="66" height="122" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="141" y="88" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load</text>
+                <text x="141" y="102" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Balancer</text>
+                <line x1="174" y1="91" x2="210" y2="91" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="210,87 218,91 210,95" fill="#8c1c1c"/>
+
+                <!-- 1. Synchronous / 2. Asynchronous -->
+                <text x="72" y="192" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c">1. Synchronous</text>
+                <text x="72" y="210" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a">2. Asynchronous</text>
+
+                <!-- User Service -> User DB -->
+                <rect x="260" y="22" width="118" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="319" y="42" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Service</text>
+                <line x1="378" y1="38" x2="432" y2="34" stroke="#1e3a5f" stroke-width="1.5"/>
+                <polygon points="432,30 440,34 432,38" fill="#1e3a5f"/>
+                <ellipse cx="484" cy="34" rx="44" ry="20" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="484" y="38" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+
+                <!-- Analytics Svc (top right) -->
+                <rect x="590" y="36" width="128" height="32" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="654" y="56" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Analytics Svc</text>
+
+                <!-- Search Svc -> Product DB -->
+                <rect x="260" y="68" width="118" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="319" y="88" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+                <line x1="378" y1="84" x2="432" y2="84" stroke="#1e3a5f" stroke-width="1.5"/>
+                <polygon points="432,80 440,84 432,88" fill="#1e3a5f"/>
+                <ellipse cx="484" cy="84" rx="46" ry="20" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="484" y="88" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Product DB</text>
+
+                <!-- Cart Svc + exact REST endpoints -->
+                <rect x="260" y="114" width="118" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="319" y="134" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cart Svc</text>
+                <text x="392" y="127" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c">POST /v1/cart/{productId}/{cartId}</text>
+                <text x="392" y="142" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">GET  /v1/cart/{cartId}</text>
+
+                <!-- Checkout Svc -> Cart Svc (UP) and Payment Svc (DOWN) -->
+                <line x1="319" y1="162" x2="319" y2="148" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="315,151 319,145 323,151" fill="#8c1c1c"/>
+                <rect x="260" y="162" width="118" height="32" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="319" y="182" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Checkout Svc</text>
+                <line x1="319" y1="194" x2="319" y2="210" stroke="#8c1c1c" stroke-width="1.8"/>
+                <polygon points="315,207 319,213 323,207" fill="#8c1c1c"/>
+
+                <!-- Payment Svc -->
+                <rect x="260" y="213" width="118" height="32" rx="6" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+                <text x="319" y="233" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#92400e" text-anchor="middle">Payment Svc</text>
+
+                <!-- Notification Svc (bottom right) -->
+                <rect x="468" y="168" width="144" height="32" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="540" y="188" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+
+                <!-- Bottom whiteboard note -->
+                <text x="200" y="264" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f">Service A (search) ------&gt; Service B (list of product) &nbsp; [Synchronous]</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Responsibility of Each Microservice &amp; Database</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:22%;">Service</th>
+                    <th style="width:52%;">Single Responsibility</th>
+                    <th style="width:26%;">Own Database / Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>User Service</strong></td>
+                    <td>User onboarding, profiling, and login activities.</td>
+                    <td><strong>User DB</strong> (credentials, metadata)</td>
+                </tr>
+                <tr>
+                    <td><strong>Search Service</strong></td>
+                    <td>Search bar &mdash; finds products matching keywords typed by user.</td>
+                    <td><strong>Product DB</strong> (metadata, desc., images)</td>
+                </tr>
+                <tr>
+                    <td><strong>Cart Service</strong></td>
+                    <td>"Add to cart" &mdash; lists all items &amp; quantities added to basket.</td>
+                    <td>Exposes REST endpoints (see Page 3)</td>
+                </tr>
+                <tr>
+                    <td><strong>Checkout Service</strong></td>
+                    <td>Triggered by "Buy Now" &mdash; lets user pick payment method (UPI, card, etc.).</td>
+                    <td>Must call <strong>Cart Svc</strong> &amp; <strong>Payment Svc</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>Payment Service</strong></td>
+                    <td>Connects to the bank to debit money &amp; complete the transaction.</td>
+                    <td>Bank / external payment calls</td>
+                </tr>
+                <tr>
+                    <td><strong>Notification Service</strong></td>
+                    <td>Sends email/SMS after successful payment (purchased item list, etc.).</td>
+                    <td>Runs <strong>asynchronously</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>Analytics Service</strong></td>
+                    <td>Tracks what items users are buying for dashboards &amp; reporting.</td>
+                    <td>Runs <strong>asynchronously</strong></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout blue">
+            <div class="callout-title">Key Rule of Splitting a Monolith</div>
+            <p>Each microservice performs <strong>ONLY its assigned functional requirement</strong> &mdash; e.g., User Service never searches products, and Cart Service never handles login. Each service gets its <strong>own database</strong> storing only relevant data. Yet they <strong>cannot work in silos</strong>: Checkout cannot check out without knowing cart items, and cannot complete payment without calling Payment Service!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">4. From Function Calls to Network API Calls</h2>
+        <div class="two-col">
+            <div class="box">
+                <h3 class="subsection" style="margin-top:0;">In a Monolith</h3>
+                <p>All features (user, search, cart, etc.) live inside <strong>one single application</strong>. Communication is just an <strong>internal function / method call</strong> in the same codebase &mdash; super simple and fast!</p>
+            </div>
+            <div class="box">
+                <h3 class="subsection" style="margin-top:0;">In Microservices (Distributed)</h3>
+                <p>Services can run on servers in <strong>different cities/countries</strong> (e.g., User Service in <strong>Bangalore</strong>, Search Service in <strong>Mumbai</strong>). Communication is now a <strong>network API call</strong> over exposed endpoints!</p>
+            </div>
+        </div>
+
+        <h3 class="subsection">Example: How Cart Service Exposes REST API Endpoints</h3>
+        <div class="code-block"><span class="comment">// Add a product to a specific cart (called when user clicks "Add to Cart")</span>
+POST /v1/cart/{productId}/{cartId}
+
+<span class="comment">// Get all products in a cart (called by Checkout Service before payment)</span>
+GET  /v1/cart/{cartId}</div>
+        <p class="small-note">On a high level, whenever one microservice needs to talk to another, it calls the <strong>REST endpoint</strong> (or gRPC / GraphQL) exposed by that service.</p>
+
+        <h2 class="section">5. Two Broad Types of Microservice Communication</h2>
+        <div class="diagram">
+            <div class="node red">1. Synchronous Communication<br><span style="font-size:11px; font-weight:400;">Wait &amp; block until response arrives</span></div>
+            <div class="arrow">vs.</div>
+            <div class="node green">2. Asynchronous Communication<br><span style="font-size:11px; font-weight:400;">Send event &amp; continue without waiting</span></div>
+        </div>
+
+        <h3 class="subsection">When to Use Synchronous Communication</h3>
+        <div class="box center">
+            <p><strong>Service A (<code>search</code>)</strong> &mdash;&mdash;&rarr; <strong>Service B (<code>list of product</code>)</strong> &nbsp; <span class="badge">Synchronous</span></p>
+        </div>
+        <ul>
+            <li>Suppose <strong>Service A (Search)</strong> gets matching item IDs, and needs product images &amp; metadata from <strong>Service B</strong>.</li>
+            <li>Until Service B returns the list of products, Service A <strong>cannot render the Amazon frontend</strong> &rarr; Service A is <strong>blocked</strong> waiting on Service B!</li>
+            <li><strong>Rule:</strong> Whenever part of your program is <strong>stuck / cannot proceed</strong> without the downstream service's response &rarr; use <span class="highlight">Synchronous communication</span>.</li>
+            <li><strong>All of these Amazon flows are Synchronous:</strong>
+                <ul>
+                    <li>Checkout cannot proceed without getting cart items from <strong>Cart Service</strong>.</li>
+                    <li><strong>Payment Service</strong> cannot proceed without payment details from <strong>Checkout Service</strong>.</li>
+                    <li>Checkout cannot show "Payment Successful" until <strong>Payment Service</strong> finishes with the bank and replies!</li>
+                </ul>
+            </li>
+        </ul>
+
+        <h3 class="subsection">When to Use Asynchronous Communication</h3>
+        <ul>
+            <li>After payment succeeds, you get an <strong>email or SMS notification</strong> a few minutes later listing your purchased items.</li>
+            <li>Does the user need to be <strong>blocked on the checkout screen</strong> until that email/SMS is sent? <span class="highlight">NO!</span></li>
+            <li>Same for <strong>Analytics Service</strong> (tracking what items users buy).</li>
+            <li><strong>Rule:</strong> Any job that is <strong>not blocking the core user flow</strong> and can finish later with a small delay on separate background threads &rarr; use <span class="highlight">Asynchronous communication</span>!</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. Whiteboard Diagram Part B &mdash; Sequence Flow Diagrams</h2>
+        <p>Exact side-by-side comparison of <strong>Synchronous Call</strong> vs. <strong>Asynchronous Call</strong> across <code>Service A &rarr; Service B &rarr; Service C</code>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 232" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <!-- LEFT: Synchronous Call -->
+                <line x1="40" y1="22" x2="40" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+                <line x1="175" y1="22" x2="175" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+                <line x1="310" y1="22" x2="310" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+
+                <!-- Request A -> B -->
+                <line x1="40" y1="48" x2="171" y2="48" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="167,44 175,48 167,52" fill="#8c1c1c"/>
+                <text x="108" y="42" font-family="Courier New, monospace" font-size="11.5" fill="#8c1c1c" text-anchor="middle">Request</text>
+
+                <!-- Request B -> C -->
+                <line x1="175" y1="78" x2="306" y2="78" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="302,74 310,78 302,82" fill="#8c1c1c"/>
+                <text x="242" y="72" font-family="Courier New, monospace" font-size="11.5" fill="#8c1c1c" text-anchor="middle">Request</text>
+
+                <!-- Response C -> B -->
+                <line x1="310" y1="114" x2="179" y2="114" stroke="#1e3a5f" stroke-width="2"/>
+                <polygon points="183,110 175,114 183,118" fill="#1e3a5f"/>
+                <text x="242" y="130" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f" text-anchor="middle">Response</text>
+
+                <!-- Response B -> A -->
+                <line x1="175" y1="148" x2="44" y2="148" stroke="#1e3a5f" stroke-width="2"/>
+                <polygon points="48,144 40,148 48,152" fill="#1e3a5f"/>
+                <text x="108" y="164" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f" text-anchor="middle">Response</text>
+
+                <!-- Blocked indicator on A & B -->
+                <rect x="33" y="48" width="14" height="100" fill="#fdecec" stroke="#8c1c1c" stroke-width="1" opacity="0.8"/>
+                <text x="40" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service A</text>
+                <text x="175" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service B</text>
+                <text x="310" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service C</text>
+                <text x="175" y="218" font-family="Kalam, cursive" font-size="15" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Synchronous Call (Tightly Coupled)</text>
+
+                <!-- Divider -->
+                <line x1="366" y1="12" x2="366" y2="224" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+                <!-- RIGHT: Asynchronous Call -->
+                <line x1="420" y1="22" x2="420" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+                <line x1="555" y1="22" x2="555" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+                <line x1="690" y1="22" x2="690" y2="176" stroke="#1e3a5f" stroke-width="2"/>
+
+                <!-- Request A -> B -->
+                <line x1="420" y1="48" x2="551" y2="48" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="547,44 555,48 547,52" fill="#2f6b3a"/>
+                <text x="488" y="42" font-family="Courier New, monospace" font-size="11.5" fill="#2f6b3a" text-anchor="middle">Request</text>
+
+                <!-- Request B -> C -->
+                <line x1="555" y1="76" x2="686" y2="76" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="682,72 690,76 682,80" fill="#2f6b3a"/>
+                <text x="622" y="70" font-family="Courier New, monospace" font-size="11.5" fill="#2f6b3a" text-anchor="middle">Request</text>
+
+                <!-- Immediate Response B -> A (BEFORE C responds!) -->
+                <line x1="555" y1="98" x2="424" y2="98" stroke="#1e3a5f" stroke-width="2"/>
+                <polygon points="428,94 420,98 428,102" fill="#1e3a5f"/>
+                <text x="488" y="114" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f" text-anchor="middle">Response (early!)</text>
+
+                <!-- Later Response C -> B -->
+                <line x1="690" y1="138" x2="559" y2="138" stroke="#4a5f7a" stroke-width="1.8" stroke-dasharray="5,3"/>
+                <polygon points="563,134 555,138 563,142" fill="#4a5f7a"/>
+                <text x="622" y="154" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Response (later)</text>
+
+                <text x="420" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service A</text>
+                <text x="555" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service B</text>
+                <text x="690" y="194" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service C</text>
+                <text x="555" y="218" font-family="Kalam, cursive" font-size="15" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Asynchronous Call (Independent)</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li><strong>Synchronous:</strong> <code>A</code> sends request to <code>B</code> &rarr; <code>B</code> calls <code>C</code> &rarr; <strong>everything blocks</strong> until <code>C</code> responds to <code>B</code>, only then can <code>B</code> respond to <code>A</code>! <strong>Strong coupling</strong> between A, B, and C.</li>
+            <li><strong>Asynchronous:</strong> <code>A</code> sends request to <code>B</code> &rarr; <code>B</code> forwards/publishes event to <code>C</code> &rarr; <code>B</code> <strong>immediately replies to <code>A</code></strong> saying <em>"I submitted the event to downstream service C"</em> without waiting for when/how long <code>C</code> takes!</li>
+        </ul>
+
+        <h2 class="section">7. Extra Visual &mdash; Timeout &amp; Cascading Failure (Sync Danger)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 105" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="20" y="22" width="150" height="58" rx="8" fill="#fdecec" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="95" y="47" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Service A</text>
+                <text x="95" y="66" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">&#10060; Fails after 10s!</text>
+
+                <line x1="170" y1="51" x2="262" y2="51" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="262,46 272,51 262,56" fill="#8c1c1c"/>
+                <text x="218" y="42" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">blocked &gt;10s</text>
+
+                <rect x="272" y="22" width="150" height="58" rx="8" fill="#fdecec" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="347" y="47" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Service B</text>
+                <text x="347" y="66" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">&#10060; Fails (waiting on C)</text>
+
+                <line x1="422" y1="51" x2="514" y2="51" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="514,46 524,51 514,56" fill="#8c1c1c"/>
+                <text x="470" y="42" font-family="Kalam, cursive" font-size="10.5" fill="#8c1c1c" text-anchor="middle">slow / down</text>
+
+                <rect x="524" y="22" width="156" height="58" rx="8" fill="#8c1c1c" stroke="#5c0f0f" stroke-width="2"/>
+                <text x="602" y="47" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#fff" text-anchor="middle">Service C</text>
+                <text x="602" y="66" font-family="Kalam, cursive" font-size="11" fill="#fde68a" text-anchor="middle">Takes &gt;10s or DOWN</text>
+
+                <text x="350" y="98" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CASCADING FAILURE: One slow/dead service in the sync call stack takes down ALL upstream callers!</text>
+            </svg>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Two Major Sync Failure Modes Explained in Video</div>
+            <ul>
+                <li><strong>Timeout Failure:</strong> Suppose request timeout = <strong>10 seconds</strong>. If Service C takes &gt;10s, the request drops/times out &rarr; Service A fails &rarr; the entire call stack fails!</li>
+                <li><strong>Cascading Failure:</strong> If any one service in the middle/end goes down, <em>every</em> calling service above it fails too!</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">8. Pros &amp; Cons: Synchronous vs. Asynchronous</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:22%;">Dimension</th>
+                    <th style="width:39%;">Synchronous Call</th>
+                    <th style="width:39%;">Asynchronous Call</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Thread / Flow Blocking</strong></td>
+                    <td><span class="highlight">Blocks</span> the calling thread (Service A waits for B &amp; C).</td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">Non-blocking</span> &mdash; Service B responds to A immediately.</td>
+                </tr>
+                <tr>
+                    <td><strong>Coupling</strong></td>
+                    <td>Tightly coupled call stack (A &harr; B &harr; C).</td>
+                    <td>Loosely coupled / independent processing.</td>
+                </tr>
+                <tr>
+                    <td><strong>Timeout Risk</strong></td>
+                    <td>High &mdash; e.g. if timeout = <strong>10 sec</strong> and C takes longer, entire call stack fails.</td>
+                    <td>Low &mdash; producer isn't waiting on consumer's speed.</td>
+                </tr>
+                <tr>
+                    <td><strong>Cascading Failure</strong></td>
+                    <td>High &mdash; if C goes down, B and A both fail.</td>
+                    <td>Low &mdash; extra events stay safely buffered in broker.</td>
+                </tr>
+                <tr>
+                    <td><strong>DB Persistence Guarantee</strong></td>
+                    <td><span style="color:#2f6b3a; font-weight:700;">100% certain (happy path)!</span> C saves to DB &rarr; ACKs B &rarr; B ACKs A. User knows data is persisted.</td>
+                    <td><span class="highlight">Not 100% certain immediately!</span> B tells A "submitted" <em>before</em> C confirms DB save.</td>
+                </tr>
+                <tr>
+                    <td><strong>Speed / Latency</strong></td>
+                    <td>Slower (sum of downstream wait times).</td>
+                    <td><strong>Much faster</strong> (no waiting for downstream work).</td>
+                </tr>
+                <tr>
+                    <td><strong>Traffic Spike Handling</strong></td>
+                    <td>Service C crashes under bombardment if rate(B) &gt; rate(C).</td>
+                    <td>Broker absorbs spikes; consumer pulls at its own pace.</td>
+                </tr>
+                <tr>
+                    <td><strong>Best Used For</strong></td>
+                    <td>Search metadata fetch, Cart fetch, Payment validation/bank call.</td>
+                    <td>Email/SMS Notifications, Analytics, background jobs.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Happy-Path DB Save Example (Why Sync Gives 100% Certainty)</h3>
+        <div class="box">
+            <p><strong>Synchronous:</strong> <code>Service A</code> sends data &rarr; <code>Service B</code> validates/processes &rarr; <code>Service C</code> saves to DB &rarr; <strong>C sends ACK to B</strong> &rarr; <strong>B sends response to A</strong>. Now Service A can guarantee to the user: <em>"Your data is safely persisted in the database!"</em></p>
+            <p style="margin-top:4px;"><strong>Asynchronous:</strong> <code>Service A</code> &rarr; <code>Service B</code> &rarr; submits to <code>Service C</code> &rarr; <code>B</code> immediately tells <code>A</code> "submitted!" &mdash; <strong>without knowing</strong> whether <code>C</code> actually finished saving to the DB or took the right action yet. Trade-off: <strong>much quicker, less immediate certainty</strong>.</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">9. Whiteboard Diagram Part C &mdash; Synchronous Protocols (HTTP)</h2>
+        <p>Synchronous microservice communication works just like client-to-server calls (covered in <strong>Lecture 5</strong>: HTTP/HTTPS). The callee exposes endpoints using one of <strong>three HTTP-based protocols</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 600 104" xmlns="http://www.w3.org/2000/svg" style="width:74%; display:block; margin:4px auto;">
+                <rect x="240" y="6" width="120" height="30" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="300" y="26" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#1e3a5f" text-anchor="middle">HTTP</text>
+
+                <line x1="276" y1="36" x2="120" y2="68" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="122,63 115,69 124,70" fill="#8c1c1c"/>
+                <line x1="300" y1="36" x2="300" y2="66" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="296,62 300,70 304,62" fill="#8c1c1c"/>
+                <line x1="324" y1="36" x2="480" y2="68" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="476,70 485,69 478,63" fill="#8c1c1c"/>
+
+                <rect x="52" y="70" width="124" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="114" y="89" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">REST</text>
+
+                <rect x="238" y="70" width="124" height="28" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="300" y="89" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">gRPC</text>
+
+                <rect x="424" y="70" width="124" height="28" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="486" y="89" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">GraphQL</text>
+            </svg>
+        </div>
+        <ul>
+            <li><strong>1. REST:</strong> Most common &mdash; service exposes REST endpoints (like Cart Service's <code>POST</code>/<code>GET</code> endpoints).</li>
+            <li><strong>2. gRPC:</strong> Also built on top of HTTP, but allows <strong>very, very fast</strong> microservice-to-microservice communication.</li>
+            <li><strong>3. GraphQL:</strong> Similar idea to REST APIs with added advantages. <em>(Instructor notes dedicated future videos for REST, gRPC, and GraphQL.)</em></li>
+        </ul>
+
+        <h2 class="section">10. Whiteboard Diagram Part D &mdash; Async Buffer &amp; Rate Mismatch</h2>
+        <p>How does asynchronous communication work without Service B directly waiting for Service C? By putting a <strong>temporary buffer / queue</strong> &mdash; called a <span class="highlight">Message Broker</span> (e.g., <strong>Kafka</strong> or <strong>RabbitMQ</strong>) &mdash; between them:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 128" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="14" y="28" width="110" height="36" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="69" y="51" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service A</text>
+
+                <line x1="124" y1="46" x2="176" y2="46" stroke="#1e3a5f" stroke-width="1.8"/>
+                <polygon points="174,42 182,46 174,50" fill="#1e3a5f"/>
+
+                <rect x="182" y="28" width="122" height="36" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="243" y="51" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Service B</text>
+                <text x="243" y="82" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Producer</text>
+                <text x="243" y="106" font-family="Courier New, monospace" font-size="13.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">RATE -10msg/sec</text>
+
+                <line x1="304" y1="46" x2="368" y2="46" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="366,42 374,46 366,50" fill="#8c1c1c"/>
+
+                <rect x="374" y="26" width="144" height="40" rx="14" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2.2"/>
+                <text x="446" y="51" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Buffer/Queue</text>
+                <text x="446" y="82" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#7a2e2e" text-anchor="middle">Message Broker</text>
+                <text x="446" y="102" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Kafka / RabbitMQ</text>
+
+                <line x1="590" y1="46" x2="524" y2="46" stroke="#2f6b3a" stroke-width="2"/>
+                <polygon points="526,42 518,46 526,50" fill="#2f6b3a"/>
+
+                <rect x="590" y="28" width="132" height="36" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="656" y="51" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Service C</text>
+                <text x="656" y="82" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Consumer</text>
+                <text x="656" y="106" font-family="Courier New, monospace" font-size="13.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">RATE - 5req/sec</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li><strong>Roles:</strong> <code>Service B</code> = <strong>Producer</strong> (pushes event into broker &amp; replies to A) &bull; <code>Buffer/Queue</code> = <strong>Message Broker</strong> (Kafka / RabbitMQ) &bull; <code>Service C</code> = <strong>Consumer</strong> (pulls events whenever free).</li>
+            <li><strong>Huge Advantage &mdash; Rate Mismatch:</strong> Producer emits <strong>10 msg/sec</strong> (ballpark), while Consumer can only process &amp; insert into DB at <strong>5 req/sec</strong>!
+                <ul>
+                    <li>If done <strong>synchronously</strong>: Service B bombards Service C &rarr; C enters a <strong>crash loop</strong> &rarr; entire insert flow fails!</li>
+                    <li>If done <strong>asynchronously</strong>: Extra events sit safely buffered in Kafka/RabbitMQ, and Service C consumes them at its <strong>own pace</strong>!</li>
+                </ul>
+            </li>
+            <li><strong>At-Least-Once Property:</strong> Submitting to Kafka ensures the event will be consumed <strong>at least once</strong> eventually (may not be right now, but it <strong>will NOT get lost</strong>!).</li>
+        </ul>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET & NEXT VIDEO) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">11. Next Video Teaser &mdash; Lecture 14: Kafka Internals</h2>
+        <div class="callout green">
+            <div class="callout-title">Coming Up Next in System Design Fundamentals</div>
+            <p>Sync calls are straightforward HTTP, but interviewers dig deep into <strong>how message brokers work internally</strong>. In <strong>Lecture 14</strong> (<a href="kafka.html" style="color:#2f6b3a; font-weight:700;">open Kafka notes &rarr;</a>): Topics, Brokers, Partitions, why Kafka is super fast, and <strong>how to increase consumer rate</strong> so events don't keep stacking up when Producer Rate &gt; Consumer Rate!</p>
+        </div>
+
+        <h2 class="section">12. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%;">Concept</th>
+                    <th style="width:74%;">One-Line Summary</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Monolith Problem</strong></td><td>One failure (e.g., Payment DB) blocks whole app; cannot scale Search vs Checkout independently; 1 repo.</td></tr>
+                <tr><td><strong>Microservice Split</strong></td><td>User, Search, Cart, Checkout, Payment, Notification, Analytics &mdash; each owns its own DB &amp; single role.</td></tr>
+                <tr><td><strong>Network Call</strong></td><td>Services live across cities (Bangalore, Mumbai) &rarr; REST/gRPC/GraphQL API calls instead of function calls.</td></tr>
+                <tr><td><strong>Synchronous</strong></td><td>Caller blocks waiting on downstream response. Gives 100% DB-save certainty, but risks <strong>10s timeout &amp; cascading failure</strong>.</td></tr>
+                <tr><td><strong>Asynchronous</strong></td><td>Service B pushes to broker &amp; replies early to A. Faster, decoupled, survives rate spikes &mdash; no immediate DB-save certainty.</td></tr>
+                <tr><td><strong>Sync Protocols</strong></td><td>All HTTP-based: <strong>REST</strong> (common), <strong>gRPC</strong> (very fast), <strong>GraphQL</strong> (REST with added advantages).</td></tr>
+                <tr><td><strong>Async Brokers</strong></td><td><strong>Kafka</strong> / <strong>RabbitMQ</strong> buffer queue between Producer &amp; Consumer.</td></tr>
+                <tr><td><strong>Rate Mismatch</strong></td><td>Producer <code>10 msg/sec</code> vs Consumer <code>5 req/sec</code> &rarr; sync crashes C; async buffers safely (at-least-once).</td></tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>card service / start service</code> &rarr; <strong>Cart Service</strong><br>
+                &bull; <code>display this entire monolith</code> &rarr; <strong>split this entire monolith</strong><br>
+                &bull; <code>deciding within a single app</code> &rarr; <strong>residing within a single app</strong><br>
+                &bull; <code>RabitMQ</code> (on board) &rarr; <strong>RabbitMQ</strong><br>
+                &bull; <code>stacked in broker</code> &rarr; <strong>stuck / backed up in broker</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers &amp; Endpoints:</strong><br>
+                &bull; Timeout example: <strong>10 seconds</strong><br>
+                &bull; Producer rate: <strong>10 msg/sec</strong> | Consumer rate: <strong>5 req/sec</strong><br>
+                &bull; Cart add: <code>POST /v1/cart/{productId}/{cartId}</code><br>
+                &bull; Cart get: <code>GET /v1/cart/{cartId}</code><br>
+                &bull; Cities example: <strong>Bangalore</strong> (User) &amp; <strong>Mumbai</strong> (Search)<br>
+                &bull; HTTP ref: <strong>Lecture 5</strong> | Monolith ref: <strong>Lecture 12</strong>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 13 &bull; Microservice Communication &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

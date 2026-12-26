@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 9: How to Choose the Right Database?</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture8.html">Prev: SQL &amp; NoSQL</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 9 &mdash; How to Choose the Right Database?</span>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">How to Choose the Right Database?</div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 9 &mdash; InterviewWithBunny &bull; Complete notes from <code>choiseTheDatabase.txt</code> + Whiteboard</div>
+
+        <h2 class="section">1. Recap &amp; The Real Interview Problem</h2>
+        <p>In <a href="lecture8.html" style="color:#8c1c1c; font-weight:700;">Lecture 8</a>, we classified data into <strong>Structured</strong>, <strong>Semi-Structured</strong> (Document, Key-Value, Wide-Column, Graph, Time Series), and <strong>Unstructured</strong>. Now comes the next challenge: <em>inside each category, there are MANY databases!</em></p>
+
+        <ul>
+            <li>Instructor references his <strong>21 end-to-end system design videos</strong> (ticket booking, e-commerce, etc.) &mdash; viewers constantly ask: <em>"Why Postgres instead of MySQL?"</em> or <em>"Why MySQL instead of Cassandra?"</em></li>
+            <li><strong>Reassurance for interviews:</strong> Picking MySQL instead of Postgres will <strong>NOT</strong> fail your interview!
+                <br>&#9888;&#65039; <strong>What WILL hurt you:</strong> Failing to identify the <strong>right CATEGORY</strong> (e.g., picking NoSQL when you need Relational, or vice-versa)!</li>
+        </ul>
+
+        <div class="callout green">
+            <div class="callout-title">Keep It Simple! (Do NOT Overcomplicate with Trends)</div>
+            <p>Suppose your functional requirement is just <strong>User Onboarding (create account + login/profiling)</strong> &mdash; no complex analytics planned yet. Yes, you <em>could</em> store user metadata in MongoDB as JSON. <strong>But why overcomplicate it just because NoSQL is trendy?</strong> Postgres or MySQL solves it cleanly and simply!</p>
+            <p class="small-note" style="margin-top:3px;">Always pick the simplest database that satisfies the given functional &amp; non-functional requirements.</p>
+        </div>
+
+        <h2 class="section">2. Whiteboard Diagram Part A &mdash; The 4-Question Decision Tree</h2>
+        <p>Before naming <em>any</em> database, ask yourself these <strong>4 questions in order</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 165" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <text x="14" y="18" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c">Choose Your Database</text>
+
+                <!-- Box 1 -->
+                <rect x="14" y="30" width="150" height="58" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="89" y="54" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">What kind</text>
+                <text x="89" y="71" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">of data?</text>
+                <text x="89" y="106" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Structured</text>
+                <text x="89" y="120" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Semi Structured</text>
+                <text x="89" y="134" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Relationships</text>
+                <text x="89" y="148" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Time Series</text>
+                <text x="89" y="162" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Key Value</text>
+
+                <line x1="164" y1="59" x2="196" y2="59" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="196,54 205,59 196,64" fill="#8c1c1c"/>
+
+                <!-- Box 2 -->
+                <rect x="205" y="30" width="150" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="280" y="54" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Does it need</text>
+                <text x="280" y="71" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">transactions?</text>
+                <text x="280" y="110" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">(ACID property? e.g.,</text>
+                <text x="280" y="126" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">orders / payments /</text>
+                <text x="280" y="142" font-family="Kalam, cursive" font-size="11" fill="#7a2e2e" text-anchor="middle">banking transactions)</text>
+
+                <line x1="355" y1="59" x2="387" y2="59" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="387,54 396,59 387,64" fill="#8c1c1c"/>
+
+                <!-- Box 3 -->
+                <rect x="396" y="30" width="154" height="58" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="473" y="54" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">What kind</text>
+                <text x="473" y="71" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">of operations</text>
+                <text x="473" y="104" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Read Heavy?</text>
+                <text x="473" y="117" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Write Heavy?</text>
+                <text x="473" y="130" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Analytics?</text>
+                <text x="473" y="143" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Transactions?</text>
+                <text x="473" y="156" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">Search? &bull; Relationships?</text>
+
+                <line x1="550" y1="59" x2="582" y2="59" stroke="#8c1c1c" stroke-width="2"/>
+                <polygon points="582,54 591,59 582,64" fill="#8c1c1c"/>
+
+                <!-- Box 4 -->
+                <rect x="591" y="30" width="136" height="58" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+                <text x="659" y="64" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#92400e" text-anchor="middle">Scale?</text>
+                <text x="659" y="106" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Thousands?</text>
+                <text x="659" y="122" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Millions?</text>
+                <text x="659" y="138" font-family="Courier New, monospace" font-size="11" fill="#4a5f7a" text-anchor="middle">Billions?</text>
+                <text x="659" y="156" font-family="Kalam, cursive" font-size="10" fill="#92400e" text-anchor="middle">(NFR parameter!)</text>
+            </svg>
+        </div>
+
+        <div class="callout blue">
+            <div class="callout-title">Pro Interview Habit: Don't Name the DB Too Early!</div>
+            <p>During <strong>High-Level Design (HLD)</strong>, draw a generic box labeled <em>"Storage / DB"</em> &mdash; do <strong>NOT</strong> prematurely commit to MySQL or NoSQL! Wait until the <strong>deep-dive phase</strong> after defining your exact data structure, attributes, operations, and scale &mdash; <em>then</em> choose and justify the DB.</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 9 &bull; Choose the Right Database</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Whiteboard Diagram Part B &mdash; Complete Database Cards</h2>
+        <p>Every single database card and bullet point from your whiteboard diagram, faithfully organized:</p>
+
+        <div class="three-col">
+            <!-- Column 1: Structured Data (MySQL & PostGres) -->
+            <div class="box" style="border-color:#1e3a5f; background:#eff6ff; padding:8px 10px;">
+                <h3 class="subsection" style="margin:0 0 4px 0; color:#1e3a5f;">Structured Data</h3>
+                <p style="font-size:12px; line-height:17px; margin-bottom:6px;">
+                    &bull; <strong>ACID</strong><br>
+                    &bull; <strong>Transactions</strong><br>
+                    &bull; <strong>Simplicity</strong><br>
+                    &bull; <strong>Huge community</strong>
+                </p>
+                <div style="background:#fff; border:1.5px solid #1e3a5f; border-radius:5px; padding:5px 8px; margin-bottom:6px; font-size:12px; line-height:17px;">
+                    <strong style="color:#8c1c1c;">MySQL</strong><br>
+                    - E-commerce<br>
+                    - Banking<br>
+                    - Hospital<br>
+                    - CRM<br>
+                    - ERP
+                </div>
+                <div style="background:#fff; border:1.5px solid #1e3a5f; border-radius:5px; padding:5px 8px; font-size:12px; line-height:17px;">
+                    <strong style="color:#8c1c1c;">PostGres</strong><br>
+                    - Food Delivery<br>
+                    - Maps<br>
+                    - GIS<br>
+                    - Financial Analytics<br>
+                    - JSON columns<br>
+                    - Complex queries<br>
+                    - Extensions<br>
+                    - PostGIS
+                </div>
+            </div>
+
+            <!-- Column 2: MongoDB & Redis -->
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <div class="box" style="border-color:#8c1c1c; background:#fff5f5; padding:8px 10px; margin:0;">
+                    <h3 class="subsection" style="margin:0 0 4px 0; color:#8c1c1c;">MongoDB</h3>
+                    <p style="font-size:12px; line-height:17.5px;">
+                        - Instagram<br>
+                        - Product Catalog<br>
+                        - Content Management<br>
+                        - User Profiles<br>
+                        - Documents constantly changing<br>
+                        - Different schema<br>
+                        - Need flexibility schema
+                    </p>
+                </div>
+                <div class="box" style="border-color:#b45309; background:#fffbeb; padding:8px 10px; margin:0;">
+                    <h3 class="subsection" style="margin:0 0 4px 0; color:#92400e;">Redis <span style="font-size:12px; text-decoration:none;">(1 ms latency?)</span></h3>
+                    <p style="font-size:12px; line-height:17.5px;">
+                        - Session Storage?<br>
+                        - OTP?<br>
+                        - Cache?<br>
+                        - Leaderboard?<br>
+                        - Rate Limiter?
+                    </p>
+                </div>
+            </div>
+
+            <!-- Column 3: Cassandra, Neo4j & InfluxDB -->
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <div class="box" style="border-color:#2f6b3a; background:#f2fbf4; padding:8px 10px; margin:0;">
+                    <h3 class="subsection" style="margin:0 0 4px 0; color:#2f6b3a;">Cassandra</h3>
+                    <p style="font-size:12px; line-height:17px;">
+                        - Millions of writes<br>
+                        - IoT &bull; Sensors<br>
+                        - Bank Logs &bull; Telemetry<br>
+                        - GPS &bull; Clickstream
+                    </p>
+                </div>
+                <div class="box" style="border-color:#1e3a5f; background:#fff; padding:8px 10px; margin:0;">
+                    <h3 class="subsection" style="margin:0 0 4px 0; color:#1e3a5f;">Neo4j</h3>
+                    <p style="font-size:12px; line-height:17px;">
+                        - Friends &bull; Followers<br>
+                        - Recommendation<br>
+                        - Social Networks<br>
+                        - Knowledge Graph
+                    </p>
+                </div>
+                <div class="box" style="border-color:#8c1c1c; background:#fff; padding:8px 10px; margin:0;">
+                    <h3 class="subsection" style="margin:0 0 4px 0; color:#8c1c1c;">InfluxDB</h3>
+                    <p style="font-size:12px; line-height:17px;">
+                        - CPU Metrics &bull; Stock Prices<br>
+                        - IoT &bull; Monitoring<br>
+                        - Logs over time
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="section">4. Deep Dive: MySQL vs. PostgreSQL (Common Interview Q!)</h2>
+        <p>Both are relational (SQL) databases supporting ACID &amp; transactions, yet they differ on <strong>query complexity &amp; extra column types</strong>:</p>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Feature</th>
+                    <th style="width:38%;">MySQL</th>
+                    <th style="width:38%;">PostgreSQL (Postgres)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Best Data Shape</strong></td>
+                    <td>Flat, straightforward relational data (orders, payments, bookings).</td>
+                    <td>Complex relational data + <strong>JSON columns</strong> / blob items inside a column.</td>
+                </tr>
+                <tr>
+                    <td><strong>Queries &amp; Features</strong></td>
+                    <td>Simple CRUD &amp; transactional queries.</td>
+                    <td><strong>Complex queries</strong>, <strong>Extensions</strong>, <strong>PostGIS</strong> (Maps / GIS / Food Delivery).</td>
+                </tr>
+                <tr>
+                    <td><strong>Typical Use Cases</strong></td>
+                    <td>E-commerce, Banking, Hospital, CRM, ERP.</td>
+                    <td>Food Delivery, Maps/GIS, Financial Analytics, User Profile with nested JSON.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout">
+            <div class="callout-title">Myth Buster: "MySQL Cannot Scale!" &rarr; FALSE!</div>
+            <p>MySQL and Postgres are <strong>100% scalable</strong> &mdash; you just have to configure them properly using <strong>Sharding</strong>, <strong>Indexing</strong>, and <strong>Partitioning</strong> (covered in detail in <strong>Lecture 10</strong>!).</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 9 &bull; Choose the Right Database</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Important Nuance: Don't Choose Blindly by App Name!</h2>
+        <div class="callout blue">
+            <div class="callout-title">User Profiles: MongoDB OR Postgres?</div>
+            <p>Notice the instructor mentioned <strong>User Profiles</strong> under <em>both</em> <strong>MongoDB</strong> (when saving flexible/changing JSON/blob data) and <strong>Postgres</strong> (when saving structured auth/profile data). <strong>Never pick a DB blindly just from the app name!</strong> Always check <em>what data &amp; operations</em> you actually need, and verify whether the DB satisfies them.</p>
+        </div>
+
+        <h2 class="section">6. Additional Databases Mentioned in Transcript Docs</h2>
+        <p>In the video's website documentation, the instructor lists enterprise databases inside every category so you can name several confidently in interviews:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Category</th>
+                    <th style="width:44%;">Popular Enterprise Databases Named in Video</th>
+                    <th style="width:32%;">Core Use Case</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>SQL (Relational)</strong></td>
+                    <td>PostgreSQL, MySQL, <strong>MariaDB</strong>, SQL Server, Oracle, <strong>SQLite</strong></td>
+                    <td>Banking, Payments, Orders, structured ACID data</td>
+                </tr>
+                <tr>
+                    <td><strong>Document Store</strong></td>
+                    <td>MongoDB, <strong>Couchbase</strong>, CouchDB, <strong>Firestore</strong>, <strong>Amazon DocumentDB</strong></td>
+                    <td>Catalogs, CMS, constantly changing JSON documents</td>
+                </tr>
+                <tr>
+                    <td><strong>Key-Value Store</strong></td>
+                    <td>Redis, DynamoDB, <strong>Memcached</strong></td>
+                    <td>Hash-map lookups, ultra-low latency (~1 ms), cache/OTP/session/rate-limiter</td>
+                </tr>
+                <tr>
+                    <td><strong>Wide-Column Store</strong></td>
+                    <td>Cassandra, HBase</td>
+                    <td>Millions of writes, IoT, sensors, bank logs, telemetry, GPS, clickstream</td>
+                </tr>
+                <tr>
+                    <td><strong>Graph Database</strong></td>
+                    <td>Neo4j, ArangoDB</td>
+                    <td>Social media friends/followers, recommendations, knowledge graph</td>
+                </tr>
+                <tr>
+                    <td><strong>Search Engine DB</strong></td>
+                    <td><strong>Elasticsearch</strong></td>
+                    <td>Full-text search across large datasets</td>
+                </tr>
+                <tr>
+                    <td><strong>Time Series DB</strong></td>
+                    <td>InfluxDB, TimescaleDB</td>
+                    <td>CPU metrics, stock prices, monitoring, logs over time</td>
+                </tr>
+                <tr>
+                    <td><strong>Vector Database</strong></td>
+                    <td><em>(Mentioned as category on site docs)</em></td>
+                    <td>AI / similarity / embedding search</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Redis Key Takeaway</h3>
+        <p>Whenever you need <strong>caching</strong> or data in the <strong>least possible time (~1 ms latency)</strong>, and the data is <strong>temporary (non-persistent)</strong> for calculating or speeding up operations &rarr; pick <strong>Redis</strong>!</p>
+
+        <h3 class="subsection">Next Video Teaser &mdash; Lecture 10: Database Optimization</h3>
+        <div class="callout green">
+            <div class="callout-title">Coming Up Next: Scaling from 50,000 Users &rarr; 50 Million Users!</div>
+            <p>Suppose you start with <strong>Postgres</strong> for <strong>50,000 users</strong>, and later grow to <strong>50 million users</strong>. <em>Do you have to switch from Postgres to NoSQL?</em> &rarr; Learn <strong>Indexing</strong>, <strong>Partitioning</strong>, <strong>Replication</strong>, <strong>Sharding</strong>, and <strong>Caching</strong> in <strong>Lecture 10</strong>!</p>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 9 &bull; Choose the Right Database</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (QUICK INTERVIEW CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">7. Quick Interview Cheat Sheet &mdash; Problem &rarr; Database</h2>
+        <div class="diagram">
+            <div class="node">Banking / Payment / Order<br><strong>&rarr; MySQL / Postgres</strong></div>
+            <div class="node red">Full-Text Search<br><strong>&rarr; Elasticsearch</strong></div>
+            <div class="node green">Social Media / Tree<br><strong>&rarr; Neo4j</strong></div>
+            <div class="node amber">Cache / OTP / ~1 ms<br><strong>&rarr; Redis</strong></div>
+        </div>
+        <div class="diagram">
+            <div class="node">Product Catalog / CMS<br><strong>&rarr; MongoDB</strong></div>
+            <div class="node red">IoT / Millions of Writes<br><strong>&rarr; Cassandra</strong></div>
+            <div class="node green">Maps / GIS / Complex SQL<br><strong>&rarr; Postgres + PostGIS</strong></div>
+            <div class="node amber">CPU / Stock / Logs over time<br><strong>&rarr; InfluxDB</strong></div>
+        </div>
+
+        <h2 class="section">8. 4-Step Interview Script (Say This Out Loud!)</h2>
+        <div class="box">
+            <ol>
+                <li><strong>What kind of data?</strong> (Structured, Semi-Structured, Relationships, Time Series, Key-Value)</li>
+                <li><strong>Transactions needed?</strong> (Yes &rarr; ACID relational DB like MySQL/Postgres)</li>
+                <li><strong>Operations?</strong> (Read-heavy, write-heavy, analytics, transactions, search, relationships)</li>
+                <li><strong>Scale (NFR)?</strong> (Thousands / Millions / Billions &mdash; plus sharding/indexing/partitioning plan!)</li>
+            </ol>
+        </div>
+
+        <h3 class="subsection">Transcript Typo Glossary &amp; Key Numbers</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Typo Corrections:</strong><br>
+                &bull; <code>asset / acid property</code> &rarr; <strong>ACID property</strong><br>
+                &bull; <code>post-grade / post database</code> &rarr; <strong>PostgreSQL (Postgres)</strong><br>
+                &bull; <code>right heavy</code> &rarr; <strong>write heavy</strong><br>
+                &bull; <code>deep type</code> &rarr; <strong>deep dive</strong><br>
+                &bull; <code>no sequel</code> &rarr; <strong>NoSQL</strong><br>
+                &bull; <code>wide store database</code> &rarr; <strong>Wide-column store</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Numbers &amp; Details:</strong><br>
+                &bull; End-to-end videos referenced: <strong>21 videos</strong><br>
+                &bull; Redis latency: <strong>~1 ms</strong><br>
+                &bull; Scaling example: <strong>50,000 users &rarr; 50 million users</strong><br>
+                &bull; Scales: <strong>Thousands? Millions? Billions?</strong><br>
+                &bull; Extra DBs in docs: <strong>MariaDB, SQLite, Couchbase, Firestore, DocumentDB, Memcached, Elasticsearch, Vector DB</strong>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 9 &bull; Choose the Right Database &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>

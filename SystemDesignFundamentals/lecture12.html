@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>System Design Notes - Lecture 12: Monolith vs Modular-Monolith vs Microservices</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../hub.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <span>Lecture 12 &mdash; Monolith vs Modular-Monolith vs Microservices | Monorepo | Polyrepo</span>
+            &nbsp;|&nbsp;
+            <a href="lecture13.html">Next: Microservice Comm. &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Monolith vs Modular-Monolith<br><span style="font-size:30px;">vs Hybrid vs Microservices &bull; MonoRepo vs PolyRepo</span></div>
+        <div class="topic-sub">System Design Fundamentals &bull; Lecture 12 &mdash; InterviewWithBunny &bull; Complete notes + Full Whiteboard Diagram</div>
+
+        <h2 class="section">1. Why This Is the #1 Interview Question</h2>
+        <p>Before designing <strong>any</strong> system (Facebook, Amazon, etc.), this is the fundamental question you must answer first:</p>
+        <div class="box center">
+            <p><em>"Should we go with a <span class="highlight">Monolith</span> or a <span class="highlight">Microservice</span>? What's the real difference, and what other deployment patterns are used in industry?"</em></p>
+        </div>
+
+        <h3 class="subsection">What We Have Covered So Far (Recap)</h3>
+        <p>Client&ndash;Server Architecture &bull; DNS &bull; OSI Model &bull; Client&ndash;Server Protocols &bull; Scaling &bull; Load Balancers &bull; SQL vs NoSQL (and when to choose each) &bull; Caching.</p>
+        <p><strong>The ONE missing piece so far:</strong> The <strong>Backend Service</strong> itself! Until now, we assumed a <em>single backend server</em> holding all code, talking to DB/cache and replying to clients. At <strong>millions of requests</strong>, a single server won't scale cleanly &rarr; optimizing backend deployment is a pure <span class="highlight">Non-Functional Requirement (NFR)</span>.</p>
+
+        <h2 class="section">2. Stage 1 &mdash; Handloom Business MVP (MonoRepo + Monolith)</h2>
+        <p>Imagine you start an online <strong>handloom business</strong>. You don't yet know if the business will survive or if customers will like your products &mdash; so scaling is <em>not</em> your goal yet; you just want online presence fast (an <strong>MVP &mdash; Minimum/Most Viable Product</strong>)!</p>
+        <ul>
+            <li>You hire a <strong>college student / fresh graduate</strong> to build 4 basic features: (1) <strong>Login Page</strong>, (2) <strong>Home Page (products)</strong>, (3) <strong>Cart / Order Page</strong>, (4) <strong>Payment Gateway</strong>.</li>
+            <li>To keep things simple, he puts <strong>all code in ONE Git repository</strong> (<span class="highlight">MonoRepo</span>) and launches everything with <strong>ONE deployment pipeline / unit</strong> (<span class="highlight">Monolith</span>).</li>
+        </ul>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="24" y="20" width="142" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="95" y="54" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application</text>
+
+                <text x="205" y="28" font-family="Courier New, monospace" font-size="12.5" fill="#1e3a5f">1. login Page</text>
+                <text x="205" y="46" font-family="Courier New, monospace" font-size="12.5" fill="#1e3a5f">2. Home page (products)</text>
+                <text x="205" y="64" font-family="Courier New, monospace" font-size="12.5" fill="#1e3a5f">3. Cart</text>
+                <text x="205" y="82" font-family="Courier New, monospace" font-size="12.5" fill="#1e3a5f">4. Payment</text>
+
+                <rect x="432" y="34" width="106" height="32" rx="6" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="485" y="55" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MonoRepo</text>
+
+                <rect x="556" y="34" width="118" height="32" rx="6" fill="#fdecec" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="615" y="55" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Monolith</text>
+            </svg>
+        </div>
+
+        <div class="callout green">
+            <div class="callout-title">Two Key Definitions from Stage 1</div>
+            <ul>
+                <li><strong>MonoRepo:</strong> All code (login, products, cart, payment) stored in <strong>one single Git repository</strong>.</li>
+                <li><strong>Monolith:</strong> All code deployed together via a <strong>single deployment pipeline / single deployment unit</strong>.</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 12 &bull; Monolith vs Microservices</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. Stage 2 &mdash; Business Grows (1 Year Later): Modular-Monolith</h2>
+        <p>After ~1 year, customers love your handloom products! Traffic grows and you start hitting scaling limits. You hire <strong>professional developers</strong> to scale and manage the codebase properly.</p>
+
+        <h3 class="subsection">Problem Found by Senior Developers: Tight Coupling!</h3>
+        <p>Looking at the junior developer's code, they find spaghetti interdependencies everywhere:</p>
+        <ul>
+            <li>Cart service directly calls the Homepage code when taking orders.</li>
+            <li>Cart service directly calls Payment service and updates the <strong>Payment DB</strong>!</li>
+            <li>Login service talks to Payment DB; Product service talks straight to Payment Gateway!</li>
+        </ul>
+
+        <h3 class="subsection">Extra Visual: Spaghetti Monolith vs Clean Modular-Monolith</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 112" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Spaghetti -->
+                <rect x="16" y="8" width="310" height="94" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="171" y="26" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">&#10060; Tightly Coupled Monolith</text>
+                <rect x="34" y="38" width="62" height="22" rx="4" fill="#fff" stroke="#8c1c1c"/><text x="65" y="53" font-family="Courier New, monospace" font-size="10" text-anchor="middle">Login</text>
+                <rect x="138" y="38" width="62" height="22" rx="4" fill="#fff" stroke="#8c1c1c"/><text x="169" y="53" font-family="Courier New, monospace" font-size="10" text-anchor="middle">Cart</text>
+                <rect x="242" y="38" width="68" height="22" rx="4" fill="#fff" stroke="#8c1c1c"/><text x="276" y="53" font-family="Courier New, monospace" font-size="10" text-anchor="middle">Pay DB</text>
+                <rect x="86" y="72" width="68" height="22" rx="4" fill="#fff" stroke="#8c1c1c"/><text x="120" y="87" font-family="Courier New, monospace" font-size="10" text-anchor="middle">Home</text>
+                <rect x="190" y="72" width="76" height="22" rx="4" fill="#fff" stroke="#8c1c1c"/><text x="228" y="87" font-family="Courier New, monospace" font-size="10" text-anchor="middle">Pay GW</text>
+                <line x1="96" y1="49" x2="242" y2="49" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="3,2"/>
+                <line x1="169" y1="60" x2="120" y2="72" stroke="#8c1c1c" stroke-width="1.2"/>
+                <line x1="169" y1="60" x2="228" y2="72" stroke="#8c1c1c" stroke-width="1.2"/>
+                <line x1="154" y1="83" x2="190" y2="83" stroke="#8c1c1c" stroke-width="1.2"/>
+
+                <text x="350" y="60" font-family="Kalam, cursive" font-size="22" font-weight="bold" fill="#2f6b3a" text-anchor="middle">&rarr;</text>
+
+                <!-- Clean Modular -->
+                <rect x="374" y="8" width="310" height="94" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="529" y="26" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">&#9989; Modular-Monolith (Separation of Concern)</text>
+                <rect x="392" y="42" width="108" height="38" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="446" y="59" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Login Module</text>
+                <text x="446" y="73" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a" text-anchor="middle">no direct imports!</text>
+                <line x1="500" y1="61" x2="554" y2="61" stroke="#1e3a5f" stroke-width="1.8"/>
+                <polygon points="552,57 560,61 552,65" fill="#1e3a5f"/>
+                <text x="528" y="54" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f" text-anchor="middle">internal API</text>
+                <rect x="560" y="42" width="108" height="38" rx="4" fill="#fff" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="614" y="59" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Cart Module</text>
+                <text x="614" y="73" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a" text-anchor="middle">exposed endpoint</text>
+            </svg>
+        </div>
+
+        <ul>
+            <li>They do <strong>NOT</strong> jump to microservices yet! They keep the <strong>same MonoRepo</strong> and refactor into clean <strong>modules</strong> (Login/Signup, Homepage/Products, Cart/Wishlist, Payment).</li>
+            <li><strong>Rule of Modules:</strong> Do <strong>NOT</strong> import one module's class directly into another! If Login needs to talk to Cart, it calls the <strong>internal API endpoint</strong> exposed by the Cart module.</li>
+            <li><strong>Deployment:</strong> Still a <strong>single deployment pipeline</strong> &rarr; still a monolith, hence <span class="highlight">Modular-Monolith</span>!</li>
+        </ul>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 94" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <rect x="24" y="16" width="142" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="95" y="50" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application</text>
+                <text x="200" y="25" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">1. login Page (modular)</text>
+                <text x="200" y="42" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">2. Home page (modular)</text>
+                <text x="200" y="59" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">3. Cart (modular)</text>
+                <text x="200" y="76" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">4. Payment (modular)</text>
+                <rect x="432" y="30" width="106" height="32" rx="6" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="485" y="51" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MonoRepo</text>
+                <rect x="556" y="22" width="122" height="48" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
+                <text x="617" y="43" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#92400e" text-anchor="middle">Modular-</text>
+                <text x="617" y="60" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#92400e" text-anchor="middle">Monolith</text>
+            </svg>
+        </div>
+
+        <h2 class="section">4. Stage 3 &mdash; Massive Growth: Hybrid Deployment</h2>
+        <p>Now your business scales massively! Developers profile the system and find the exact latency bottleneck: <strong>most customers spend time on the Homepage / Search</strong>, which hits the DB heavily and hogs server CPU/memory &mdash; slowing the <em>entire</em> app down.</p>
+        <ul>
+            <li><strong>Solution:</strong> Pull out <em>only</em> the heavy <strong>Homepage/Product module</strong> into its own dedicated server/deployment pipeline (<code>deployment 2</code>)!</li>
+            <li>Keep the lighter modules (<strong>Login, Cart, Payment</strong>) grouped together in <code>deployment 1</code> (monolith style).</li>
+            <li>All code still sits in the <strong>same GitHub repo (MonoRepo)</strong> &mdash; part monolith, part microservice &rarr; <span class="highlight">Hybrid Deployment</span>!</li>
+        </ul>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 132" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <rect x="24" y="14" width="142" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="95" y="48" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application</text>
+                <text x="200" y="22" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">1. login Page (modular)</text>
+                <text x="200" y="38" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">2. Home page (modular)</text>
+                <text x="200" y="54" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">3. Cart (modular)</text>
+                <text x="200" y="70" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">4. Payment (modular)</text>
+                <rect x="432" y="28" width="106" height="32" rx="6" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="485" y="49" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MonoRepo</text>
+                <rect x="556" y="28" width="118" height="32" rx="6" fill="#e0eefc" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="615" y="49" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Hybrid</text>
+
+                <!-- Exact whiteboard deployment bracket breakdown -->
+                <rect x="82" y="80" width="540" height="48" rx="6" fill="#f9fafb" stroke="#9ca3af" stroke-dasharray="4,2"/>
+                <text x="98" y="96" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">1. login Page (modular) 1-|</text>
+                <text x="98" y="110" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">3. Cart (modular)       3 |- </text>
+                <text x="308" y="110" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">deployment 1</text>
+                <text x="98" y="124" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">4. Payment (modular).   2 |</text>
+                <text x="434" y="112" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#2f6b3a">2. Home page (modular) - deployment 2</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 12 &bull; Monolith vs Microservices</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Stage 4 &mdash; 5 Years Later: MonoRepo + Microservice</h2>
+        <p>After <strong>5 years</strong> of rapid growth, even vertical + horizontal scaling can't stop latency! Users face order failures and <strong>login/auth timeouts</strong>. Now every module becomes its own <strong>independent service with its own deployment pipeline</strong>:</p>
+
+        <h3 class="subsection">Why Microservice Deployment Becomes Necessary (2 Big Reasons)</h3>
+        <ol>
+            <li><strong>Uneven Load (Ratio <code>1 : 3 : 2</code>):</strong> Traffic across services is NOT uniform (e.g., Login : Cart : Payment = <code>1 : 3 : 2</code>). Separating deployments lets you scale each service independently based on its own CPU &amp; request load!</li>
+            <li><strong>Unrelated Redeployment Problem:</strong> In Modular-Monolith/Hybrid, changing <em>one line in Cart</em> forces you to <strong>redeploy Login, Cart, AND Payment together</strong> &mdash; even though Payment had zero code changes!</li>
+        </ol>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="20" y="20" width="136" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="88" y="54" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application</text>
+                <text x="178" y="26" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">1. login Page (service) - deployment 1</text>
+                <text x="178" y="44" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">2. Home page (service)  - deployment 2</text>
+                <text x="178" y="62" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">3. Cart (service)       - deployment 3</text>
+                <text x="178" y="80" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">4. Payment (service)    - deployment 4</text>
+                <rect x="466" y="34" width="96" height="32" rx="6" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="514" y="55" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MonoRepo</text>
+                <rect x="574" y="34" width="116" height="32" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="632" y="55" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Microservice</text>
+            </svg>
+        </div>
+
+        <h2 class="section">6. Stage 5 &mdash; Large Teams &amp; 50 GB Repo: PolyRepo + Microservice</h2>
+        <div class="callout">
+            <div class="callout-title">Drawback of Microservices: Monitoring &amp; Cost Go WAY Up!</div>
+            <p>Each deployment pipeline is now separate &rarr; different bugs/issues hit different pipelines. You need <strong>significant engineering effort &amp; cost</strong> to monitor all of them, so you hire <strong>dedicated teams</strong> per service (one team owns Login/Auth, another owns Homepage/Search, etc.).</p>
+        </div>
+        <p>Now every team works independently, yet everyone is still sharing one gigantic GitHub repo (e.g. <strong>~50 GB of code</strong>!). So the next step is splitting the code repositories too &mdash; moving from <strong>MonoRepo &rarr; PolyRepo</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <rect x="20" y="20" width="136" height="58" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>
+                <text x="88" y="54" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Application</text>
+                <text x="178" y="26" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">1. login Page (service) - deployment 1</text>
+                <text x="178" y="44" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">2. Home page (service)  - deployment 2</text>
+                <text x="178" y="62" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">3. Cart (service)       - deployment 3</text>
+                <text x="178" y="80" font-family="Courier New, monospace" font-size="11.5" fill="#1e3a5f">4. Payment (service)    - deployment 4</text>
+                <rect x="466" y="34" width="96" height="32" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
+                <text x="514" y="55" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#92400e" text-anchor="middle">PolyRepo</text>
+                <rect x="574" y="34" width="116" height="32" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="632" y="55" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Microservice</text>
+            </svg>
+        </div>
+
+        <p>Each service now has its <strong>own dedicated GitHub repository</strong> and its <strong>own separate deployment pipeline</strong>!</p>
+
+        <h2 class="section">7. Crucial Clarification: Code Repo &ne; Deployment Model!</h2>
+        <p><strong>Do NOT confuse MonoRepo/PolyRepo with Monolith/Microservice!</strong> They are <strong>two completely separate concepts:</strong></p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Concept Axis</th>
+                    <th style="width:38%;">Option A</th>
+                    <th style="width:38%;">Option B</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Code Management</strong><br><span class="small-note">(Where code lives)</span></td>
+                    <td><strong>MonoRepo:</strong> ALL services' code in <strong>1 single Git repository</strong>.</td>
+                    <td><strong>PolyRepo:</strong> Each service has its <strong>own separate Git repository</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Deployment Model</strong><br><span class="small-note">(How code ships)</span></td>
+                    <td><strong>Monolith:</strong> Shipped as <strong>1 single deployment unit / pipeline</strong>.</td>
+                    <td><strong>Microservice:</strong> Each service has its <strong>own separate deployment unit</strong>.</td>
+                </tr>
+            </tbody>
+        </table>
+        <p class="small-note"><strong>Can you have a MonoRepo WITH Microservices?</strong> <strong>YES!</strong> Stage 4 above proves it: 1 GitHub repo, 4 separate deployments!</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 12 &bull; Monolith vs Microservices</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (FULL SIDE-BY-SIDE COMPARISON & CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">8. Side-by-Side Comparison of All 5 Architectures</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Architecture</th>
+                    <th style="width:14%;">Repo</th>
+                    <th style="width:16%;">Deployments</th>
+                    <th style="width:24%;">Best Stage / Use Case</th>
+                    <th style="width:26%;">Main Trade-Off</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>1. Monolith</strong></td>
+                    <td>MonoRepo</td>
+                    <td>1 pipeline</td>
+                    <td>Early MVP (handloom day 1)</td>
+                    <td>Tight coupling; single failure kills all</td>
+                </tr>
+                <tr>
+                    <td><strong>2. Modular-Monolith</strong></td>
+                    <td>MonoRepo</td>
+                    <td>1 pipeline</td>
+                    <td>Growing app (1 yr), clean code</td>
+                    <td>Still 1 deploy; change in Cart redeploys Payment</td>
+                </tr>
+                <tr>
+                    <td><strong>3. Hybrid</strong></td>
+                    <td>MonoRepo</td>
+                    <td>2 pipelines<br><span class="small-note">(1,3,4 | 2)</span></td>
+                    <td>1 bottleneck module (Homepage)</td>
+                    <td>Partial complexity; 1,3,4 still coupled</td>
+                </tr>
+                <tr>
+                    <td><strong>4. Microservice (MonoRepo)</strong></td>
+                    <td>MonoRepo</td>
+                    <td>4 separate</td>
+                    <td>5 yrs rapid growth, uneven <code>1:3:2</code> load</td>
+                    <td>High monitoring cost; huge <strong>50 GB repo</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>5. Microservice (PolyRepo)</strong></td>
+                    <td>PolyRepo</td>
+                    <td>4 separate</td>
+                    <td>Dedicated teams per service</td>
+                    <td>Highest operational &amp; pipeline overhead</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2 class="section">9. Extra Visual &mdash; Repo &times; Deployment 2&times;2 Matrix</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 660 155" xmlns="http://www.w3.org/2000/svg" style="width:94%; display:block; margin:4px auto;">
+                <!-- Header row -->
+                <rect x="140" y="6" width="245" height="28" fill="#1e3a5f"/><text x="262" y="25" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#fff" text-anchor="middle">1 Deployment (Monolith)</text>
+                <rect x="390" y="6" width="250" height="28" fill="#8c1c1c"/><text x="515" y="25" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#fff" text-anchor="middle">N Deployments (Microservice)</text>
+
+                <!-- Row 1: MonoRepo -->
+                <rect x="10" y="40" width="125" height="52" fill="#e0eefc" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="72" y="70" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MonoRepo</text>
+                <rect x="140" y="40" width="245" height="52" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="262" y="61" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Monolith / Modular-Monolith</text>
+                <text x="262" y="79" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Stages 1 &amp; 2 (MVP &rarr; Clean Modules)</text>
+                <rect x="390" y="40" width="250" height="52" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="515" y="61" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Hybrid / MonoRepo Microservice</text>
+                <text x="515" y="79" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Stages 3 &amp; 4 (1 repo, N pipelines)</text>
+
+                <!-- Row 2: PolyRepo -->
+                <rect x="10" y="96" width="125" height="52" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="72" y="126" font-family="Courier New, monospace" font-size="12.5" font-weight="bold" fill="#92400e" text-anchor="middle">PolyRepo</text>
+                <rect x="140" y="96" width="245" height="52" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="4,2"/>
+                <text x="262" y="120" font-family="Kalam, cursive" font-size="12.5" fill="#6b7280" text-anchor="middle">Rare / Awkward</text>
+                <text x="262" y="137" font-family="Kalam, cursive" font-size="10.5" fill="#6b7280" text-anchor="middle">(split repos, still forced 1 deploy)</text>
+                <rect x="390" y="96" width="250" height="52" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+                <text x="515" y="117" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#92400e" text-anchor="middle">PolyRepo Microservice</text>
+                <text x="515" y="135" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Stage 5 (Dedicated teams, N repos)</text>
+            </svg>
+        </div>
+
+        <h2 class="section">10. New Problem Introduced &rarr; Lecture 13 Teaser</h2>
+        <div class="callout green">
+            <div class="callout-title">Next Video: Microservice Communication! (<a href="lecture13.html" style="color:#2f6b3a; font-weight:700;">open notes &rarr;</a>)</div>
+            <p>Once Login runs on <strong>Server 1</strong> and Cart runs on <strong>Server 2</strong>, they can no longer call each other via direct function calls! <em>How do two microservices communicate, return responses, and handle failures in between?</em> &rarr; Covered in <strong>Lecture 13 (Sync vs Async)</strong>!</p>
+        </div>
+
+        <div class="two-col" style="margin-top:8px;">
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Transcript Typo Corrections:</strong><br>
+                &bull; <code>card service</code> &rarr; <strong>Cart Service</strong><br>
+                &bull; <code>most viable product</code> &rarr; <strong>MVP (Minimum Viable Product)</strong><br>
+                &bull; <code>deployement 2</code> (on board) &rarr; <strong>deployment 2</strong><br>
+                &bull; <code>mono repo / poly repo</code> &rarr; <strong>MonoRepo / PolyRepo</strong>
+            </div>
+            <div class="box" style="font-size:12.2px; line-height:19px;">
+                <strong>Key Numbers &amp; Details:</strong><br>
+                &bull; Example business: <strong>Handloom online store</strong><br>
+                &bull; Timeline: <strong>Day 1 (MVP) &rarr; ~1 yr &rarr; scale &rarr; 5 yrs</strong><br>
+                &bull; Uneven load ratio: <strong><code>1 : 3 : 2</code></strong><br>
+                &bull; Giant MonoRepo example: <strong>~50 GB of code</strong><br>
+                &bull; Hybrid split: <strong><code>1, 3, 4</code> (dep 1) | <code>2</code> (dep 2)</strong>
+            </div>
+        </div>
+
+        <p class="small-note" style="margin-top:6px;">Instructor mentions uploading detailed theoretical analysis &amp; documentation on his website for deciding between Monolith and Microservice in interviews.</p>
+
+        <div class="page-footer-tag">System Design &bull; Lecture 12 &bull; Monolith vs Microservices &bull; Cheat Sheet</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+</body>
+
+</html>
