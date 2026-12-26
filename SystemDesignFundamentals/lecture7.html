@@ -10,7 +10,7 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture6.html">Prev: Scaling</a>
             &nbsp;|&nbsp;
@@ -157,7 +157,7 @@
     <div class="page">
         <h2 class="section">4. Static Algorithms (Deep Dive)</h2>
 
-        <h3 class="subsection">4.1 Round Robin (RR)</h3>
+        <h3 class="subsection">4.1 Round Robin (RR) <span class="small-note">(Additional diagram)</span></h3>
         <div class="diagram">
             <div class="node">Req 1 &rarr; <strong>S1</strong></div>
             <div class="arrow">&rarr;</div>
@@ -235,7 +235,7 @@
         </div>
 
         <h2 class="section">7. Wait &mdash; Isn't the Load Balancer a Single Point of Failure?!</h2>
-        <p><strong>YES!</strong> With just <strong>1 Load Balancer</strong>, it is the sole entry point &mdash; if it dies, the entire app goes down! Therefore, in production we <strong>horizontally scale the Load Balancer itself</strong> (shown as the <strong>3 stacked LB boxes</strong> on Page 1!):</p>
+        <p><strong>YES!</strong> With just <strong>1 Load Balancer</strong>, it is the sole entry point &mdash; if it dies, the entire app goes down! Therefore, in production we <strong>horizontally scale the Load Balancer itself</strong> (shown as the <strong>3 stacked LB boxes</strong> on Page 1!): <span class="small-note">(Additional diagram)</span></p>
         <div class="diagram">
             <div class="node"><strong>Domain Name</strong><br><span class="small-note">4 LB IPs registered in DNS</span></div>
             <div class="arrow">&rarr;</div>

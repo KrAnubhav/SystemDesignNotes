@@ -10,9 +10,13 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture7.html">Prev: Load Balancer</a>
             &nbsp;|&nbsp;
             <span>Lecture 8 &mdash; SQL, NoSQL &amp; Database Types Explained</span>
+            &nbsp;|&nbsp;
+            <a href="lecture9.html">Next: Choose DB &rarr;</a>
         </div>
         <div class="nav-actions">
             <a href="#cheatsheet">Jump to Cheat Sheet</a>
@@ -108,7 +112,7 @@
             <li><strong>Why "Relational"?</strong> Multiple tables relate to each other (e.g., <strong>Users Table</strong> &harr; <strong>Purchased Products Table</strong> &harr; <strong>Wishlist Table</strong>).</li>
         </ul>
 
-        <h3 class="subsection">Extra Visual: Relational Tables (Fixed Schema + Relationships)</h3>
+        <h3 class="subsection">Additional Diagram: Relational Tables (Fixed Schema + Relationships)</h3>
         <div class="diagram">
             <div class="node"><strong>Users</strong><br><code>ID | Name | City</code><br><code>1 | Bunny | Kolkata</code><br><code>2 | Rahul | Bengaluru</code></div>
             <div class="arrow">&larr; rel &rarr;</div>
@@ -238,7 +242,7 @@
             <strong>Sensor 2:</strong> | time | temperature | <span class="highlight">speed</span> | <span class="highlight">GPS</span> | <span class="highlight">fuelLevel</span> | &nbsp;<em>(different columns per row!)</em>
         </div>
 
-        <h3 class="subsection">5.4 Graph Database &mdash; <code>Neo4j</code>, <code>ArangoDB</code></h3>
+        <h3 class="subsection">5.4 Graph Database &mdash; <code>Neo4j</code>, <code>ArangoDB</code> <span class="small-note">(Additional diagram)</span></h3>
         <ul>
             <li>Stores data as <strong>nodes (entities)</strong> and <strong>edges (relationships)</strong> &mdash; ideal for tree/graph topologies like <strong>Facebook friends-of-friends</strong>!</li>
         </ul>

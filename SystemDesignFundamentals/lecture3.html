@@ -10,11 +10,13 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture2.html">Prev: Client&ndash;Server</a>
             &nbsp;|&nbsp;
             <span>Lecture 3 &mdash; What is DNS? Domain Name System Explained</span>
+            &nbsp;|&nbsp;
+            <a href="lecture4.html">Next: OSI Model &rarr;</a>
         </div>
         <div class="nav-actions">
             <a href="#cheatsheet">Jump to Cheat Sheet</a>
@@ -63,7 +65,7 @@
             <div class="box" style="border-color:#2f6b3a; background:#f2fbf4;">
                 <h3 class="subsection" style="margin-top:0; color:#2f6b3a;">IPv6 (Version 6)</h3>
                 <p>Created to generate <strong>vastly more unique IP addresses</strong> so every growing internet &amp; IoT device gets a unique ID.</p>
-                <p class="small-note" style="margin-top:4px;"><strong>Transcript note:</strong> Instructor casually said "6 octets" for IPv6 (keep in mind for interviews: standard <strong>IPv6</strong> is actually <strong>128 bits</strong> &mdash; 8 groups of 4 hex digits separated by colons, e.g., <code>2001:0db8::1</code>).</p>
+                <p class="small-note" style="margin-top:4px;"><strong>Transcript Flag &amp; Correction (Added explanation):</strong> Instructor casually said "6 octets" for IPv6 (and deferred full IPv4/IPv6 pros &amp; cons to Lecture 5). For interviews, standard <strong>IPv6</strong> is <strong>128 bits</strong> &mdash; 8 groups of 4 hex digits separated by colons (e.g., <code>2001:0db8::1</code>).</p>
             </div>
         </div>
 
@@ -81,7 +83,7 @@
     <!-- ============ PAGE 2 ============ -->
     <div class="page">
         <h2 class="section">3. Deep Dive: The Tech Park Analogy &harr; Real DNS Resolution</h2>
-        <p><strong>Goal:</strong> You arrive at a huge Tech Park wanting to meet the instructor. You only know two things: his <strong>name</strong> and that he works in the <strong>Security team at Microsoft</strong>. Here is the exact step-by-step chain mapped to real DNS components:</p>
+        <p><strong>Goal:</strong> You arrive at a huge Tech Park wanting to meet the instructor. You only know two things: his <strong>name</strong> and that he works in the <strong>Security team at Microsoft</strong>. Here is the exact step-by-step chain mapped to real DNS components: <span class="small-note">(Additional diagram)</span></p>
 
         <div class="tree-wrap">
             <svg viewBox="0 0 740 272" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
@@ -178,8 +180,8 @@
         </table>
 
         <div class="callout green">
-            <div class="callout-title">Key Developer Takeaway</div>
-            <p><strong>Developers do NOT write DNS lookup code in their apps!</strong> DNS resolution is handled automatically by the <strong>web browser</strong> and your <strong>ISP's recursive resolver</strong>. Because every URL must load in milliseconds, DNS must finish in <strong>~100&ndash;200 ms max</strong> &mdash; heavy <strong>caching</strong> makes this possible!</p>
+            <div class="callout-title">Key Developer Takeaway &amp; ISP Cache First-Stop</div>
+            <p><strong>Developers do NOT write DNS lookup code in their apps!</strong> DNS resolution is handled automatically by the <strong>web browser</strong> and your <strong>ISP's recursive resolver</strong> (the ISP is the first external stop hit over the internet &mdash; it checks the <strong>ISP cache</strong> first, and if present, skips Root/TLD/Authoritative completely!). Because every URL must load in milliseconds, DNS must finish in <strong>~100&ndash;200 ms max</strong> &mdash; heavy <strong>caching</strong> makes this possible!</p>
         </div>
 
         <div class="page-footer-tag">System Design &bull; Lecture 3 &bull; DNS (Domain Name System)</div>

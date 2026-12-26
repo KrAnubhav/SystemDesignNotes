@@ -10,11 +10,13 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture4.html">Prev: OSI Model</a>
             &nbsp;|&nbsp;
             <span>Lecture 5 &mdash; Network Protocols (L7 &rarr; L4 &rarr; L3)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture6.html">Next: Scaling &rarr;</a>
         </div>
         <div class="nav-actions">
             <a href="#cheatsheet">Jump to Cheat Sheet</a>
@@ -39,7 +41,7 @@
         </div>
 
         <h2 class="section">2. Layer 7: HTTP, HTTPS &amp; TLS (Friend Call Analogy)</h2>
-        <p><strong>HTTP = HyperText Transfer Protocol.</strong> Imagine <strong>Friend 1 (Client)</strong> calling <strong>Friend 2 (Server)</strong> on WhatsApp or a phone call:</p>
+        <p><strong>HTTP = HyperText Transfer Protocol.</strong> <em>(Instructor notes full theoretical definitions are hosted on his website.)</em> Imagine <strong>Friend 1 (Client)</strong> calling <strong>Friend 2 (Server)</strong> on WhatsApp or a phone call: <span class="small-note">(Additional diagram)</span></p>
 
         <div class="tree-wrap">
             <svg viewBox="0 0 740 124" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
@@ -199,7 +201,7 @@
                 <tr>
                     <td><strong>Structure</strong></td>
                     <td><strong>4 octets</strong> separated by <strong>3 dots</strong> (range <code>0&ndash;255</code>)</td>
-                    <td><strong>8 groups/octets</strong> <em>(standard: 128-bit hex)</em></td>
+                    <td><strong>8 groups/octets</strong> <em>(Transcript Flag &mdash; Added explanation: instructor says "8 octets" here vs "6 octets" in Lec 3; standard IPv6 is <strong>128-bit = 8 groups of 16-bit hex</strong>)</em></td>
                 </tr>
                 <tr>
                     <td><strong>Total Addresses</strong></td>

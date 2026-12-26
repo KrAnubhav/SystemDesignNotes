@@ -10,7 +10,9 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
+            &nbsp;|&nbsp;
+            <a href="lecture12.html">Prev: Monolith vs Microservices</a>
             &nbsp;|&nbsp;
             <span>Lecture 13 &mdash; Microservice Communication (Sync vs Async)</span>
             &nbsp;|&nbsp;
@@ -378,7 +380,7 @@ GET  /v1/cart/{cartId}</div>
             <li><strong>Asynchronous:</strong> <code>A</code> sends request to <code>B</code> &rarr; <code>B</code> forwards/publishes event to <code>C</code> &rarr; <code>B</code> <strong>immediately replies to <code>A</code></strong> saying <em>"I submitted the event to downstream service C"</em> without waiting for when/how long <code>C</code> takes!</li>
         </ul>
 
-        <h2 class="section">7. Extra Visual &mdash; Timeout &amp; Cascading Failure (Sync Danger)</h2>
+        <h2 class="section">7. Additional Diagram &mdash; Timeout &amp; Cascading Failure (Sync Danger)</h2>
         <div class="tree-wrap">
             <svg viewBox="0 0 700 105" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
                 <rect x="20" y="22" width="150" height="58" rx="8" fill="#fdecec" stroke="#8c1c1c" stroke-width="2"/>

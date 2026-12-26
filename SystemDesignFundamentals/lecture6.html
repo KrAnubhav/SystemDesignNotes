@@ -10,11 +10,13 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture5.html">Prev: Protocols</a>
             &nbsp;|&nbsp;
             <span>Lecture 6 &mdash; Vertical Scaling vs Horizontal Scaling</span>
+            &nbsp;|&nbsp;
+            <a href="lecture7.html">Next: Load Balancer &rarr;</a>
         </div>
         <div class="nav-actions">
             <a href="#cheatsheet">Jump to Cheat Sheet</a>
@@ -31,7 +33,7 @@
         <p>Scaling is a <strong>solution to a real problem</strong>. Imagine you're a college student building a final-year project: an <strong>AI-powered PDF Editor</strong> (using GPT / AI) that lets users <strong>summarize, edit, and merge PDFs online</strong>.</p>
         <ul>
             <li>Works great locally &rarr; now you deploy both frontend (client) and backend (PDF editor) on <strong>AWS</strong> so teachers can test it.</li>
-            <li>Because AI tokenization &amp; analysis is slow, ballpark stats per PDF request are: <strong><code>25 MB</code> RAM</strong> and <strong><code>10&ndash;15 seconds</code></strong> processing time.</li>
+            <li>Because AI tokenization &amp; analysis is slow, ballpark stats per PDF request are: <strong><code>25 MB</code> RAM (server memory/cache)</strong> and <strong><code>10&ndash;15 seconds</code></strong> processing time.</li>
             <li>Tight student budget &rarr; you buy the cheapest starter server: <strong>Small: AWS <code>t3.large</code>, <code>8 GB RAM</code>, <code>$60/month</code></strong>.</li>
         </ul>
 
@@ -212,6 +214,8 @@
                 <text x="679" y="144" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">2000 user</text>
             </svg>
         </div>
+
+        <p class="small-note"><strong>Demo in video:</strong> Instructor also shows an interactive animation on his website where 1 overloaded server's CPU crashes &rarr; Vertical Scaling hits its bandwidth/size limit &rarr; Horizontal Scaling distributes traffic evenly across servers.</p>
 
         <div class="callout blue">
             <div class="callout-title">New Problem Created by Horizontal Scaling &rarr; Enter the Load Balancer!</div>

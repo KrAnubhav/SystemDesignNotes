@@ -10,7 +10,7 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture10.html">Prev: DB Opt.</a>
             &nbsp;|&nbsp;
@@ -145,7 +145,7 @@
     <!-- ============ PAGE 2 ============ -->
     <div class="page">
         <h2 class="section">3. Where Can You Place a Cache? (All 3 Locations)</h2>
-        <p>Wherever a data request is generated or forwarded, you can place a caching layer. Look at the exact cascade of all <strong>3 cache layers</strong> before finally hitting the database:</p>
+        <p>Wherever a data request is generated or forwarded, you can place a caching layer. Look at the exact cascade of all <strong>3 cache layers</strong> before finally hitting the database: <span class="small-note">(Additional diagram)</span></p>
 
         <div class="tree-wrap">
             <svg viewBox="0 0 740 130" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
@@ -221,7 +221,7 @@
 
     <!-- ============ PAGE 3 ============ -->
     <div class="page">
-        <h2 class="section">5. Read Caching Strategies (1 &amp; 2) &mdash; Step-by-Step SVGs</h2>
+        <h2 class="section">5. Read Caching Strategies (1 &amp; 2) &mdash; Step-by-Step SVGs <span class="small-note">(Additional diagrams)</span></h2>
         <p>The first two strategies control <strong>how data is read &amp; populated</strong> when a request arrives:</p>
 
         <h3 class="subsection">Strategy 1: Cache-Aside (Lazy Loading)</h3>
@@ -342,7 +342,7 @@
         </div>
         <p>Every write/update goes to <strong>BOTH Cache AND Database synchronously</strong>. Guarantees <strong>zero stale data</strong> (both copies stay on the exact same page), at the cost of doing 2 writes on every update.</p>
 
-        <h3 class="subsection">Strategy 4: Write-Behind / Write-Back (Fast Writes, Data-Loss Risk!)</h3>
+        <h3 class="subsection">Strategy 4: Write-Behind / Write-Back (Fast Writes, Data-Loss Risk!) <span class="small-note">(Additional diagram)</span></h3>
         <div class="tree-wrap">
             <svg viewBox="0 0 720 100" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
                 <rect x="20" y="26" width="150" height="48" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="2"/>

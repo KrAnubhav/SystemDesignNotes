@@ -10,11 +10,13 @@
 <body>
     <div class="nav-bar">
         <div>
-            <a href="../hub.html">&larr; Notes Hub</a>
+            <a href="../index.html">&larr; Notes Hub</a>
             &nbsp;|&nbsp;
             <a href="lecture1.html">Prev: Intro</a>
             &nbsp;|&nbsp;
             <span>Lecture 2 &mdash; Client&ndash;Server Architecture (Complete Beginner's Guide)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture3.html">Next: DNS &rarr;</a>
         </div>
         <div class="nav-actions">
             <a href="#cheatsheet">Jump to Cheat Sheet</a>
@@ -35,6 +37,7 @@
         </div>
 
         <h2 class="section">2. The Restaurant Analogy (Client &harr; Waiter &harr; Kitchen)</h2>
+        <p class="small-note">Additional diagram &mdash; visualizing the customer, waiter, and kitchen roles:</p>
         <div class="tree-wrap">
             <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
                 <!-- Customer (Client) -->
@@ -87,6 +90,7 @@
         </div>
 
         <h3 class="subsection">Real-Life Example: Zomato / Swiggy Nearby Restaurants</h3>
+        <p class="small-note">Additional diagram &mdash; how one server becomes a client to another service:</p>
         <div class="tree-wrap">
             <svg viewBox="0 0 720 110" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
                 <rect x="16" y="20" width="160" height="58" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
@@ -141,6 +145,7 @@
         <p class="small-note">Modern apps choose Thin vs Thick client based on product requirements. If your product demands client-side computation (like a game or Photoshop), you have no choice except a Thick Client!</p>
 
         <h2 class="section">5. Server Architectures: 2-Tier vs. N-Tier</h2>
+        <p class="small-note">Additional diagram &mdash; single kitchen vs. multi-cuisine distributed backend:</p>
         <div class="tree-wrap">
             <svg viewBox="0 0 720 155" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
                 <!-- LEFT: 2-Tier -->
@@ -183,7 +188,7 @@
         </ul>
 
         <h2 class="section">6. Who Is the Waiter on the Internet? &rarr; DNS!</h2>
-        <p>In a restaurant, the <strong>waiter</strong> knows <em>which cook</em> handles Chinese vs. Italian food. On the internet, the "cooks" are servers across the globe (e.g., <strong>Facebook server</strong>, <strong>Google search server</strong>, <strong>Instagram server</strong>) &mdash; and the "waiter" who routes your request to the right server is <span class="highlight">DNS (Domain Name System)</span>!</p>
+        <p>In a restaurant, the <strong>waiter</strong> knows <em>which cook</em> handles Chinese vs. Italian food. On the internet, the "cooks" are servers across the globe (e.g., <strong>Facebook server</strong>, <strong>Google search server</strong>, <strong>Instagram server</strong>) &mdash; and the "waiter" who routes your request to the right server is <span class="highlight">DNS (Domain Name System)</span>! <span class="small-note">(Added explanation: DNS actually uses distributed caches &amp; name servers rather than one single database &mdash; covered in Lecture 3.)</span></p>
 
         <div class="tree-wrap">
             <svg viewBox="0 0 720 112" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
