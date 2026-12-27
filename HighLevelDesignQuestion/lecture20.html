@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 20: Email Delivery System (Gmail / Outlook)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture19.html">Prev: Online Learning (Udemy)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 20 &mdash; Email Delivery System (Gmail / Outlook)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture21.html">Next: Distributed Rate Limiter &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Email Delivery System (Gmail / Outlook)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 20 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture20.txt</code> + Whiteboard</div>
+
+        <p><strong>What is an Email Delivery System?</strong> A globally scalable email platform enabling users to reliably send, receive, store, search, and manage emails across devices (e.g., Gmail, Outlook).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (6)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.3px; line-height:15.5px;">
+                    <li>User should be able to <strong>create a mailing account</strong>.</li>
+                    <li>Users can <strong>compose, send, and receive</strong> emails to one or more recipients.</li>
+                    <li>View <strong>inbox, sent, drafts, spam, trash</strong> folders, and create custom labels/folders.</li>
+                    <li><strong>Search</strong> content across email subject, body, and sender.</li>
+                    <li>Send <strong>attachments</strong> (images, docs, PDFs).</li>
+                    <li>Emails in the same conversation/replies are <strong>grouped together (threads)</strong>.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Scale:</strong> <strong>1.8B+ users</strong> (1&ndash;1.5B+ in speech) with <strong>billions of emails</strong>.</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong> for sending/reading emails (eventual consistency of a minute is fine). <strong>HOWEVER</strong>, system must be <strong>highly consistent</strong> while creating a user account so <strong>no two users share the same email ID</strong>!</li>
+                    <li><strong>Reliable &amp; Durable:</strong> Never lose or delete a sent/received email.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; 3. API Designing</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (4)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:16px;">
+                    <li><strong>Users</strong></li>
+                    <li><strong>Message / Email</strong></li>
+                    <li><strong>Thread / Conversation</strong> (replies grouped together)</li>
+                    <li><strong>Email Metadata</strong></li>
+                </ul>
+                <p style="font-size:10.5px; color:#475569; margin-top:4px;"><em>2-Step Attachment Send:</em> Upload attachment first (<code>POST /v1/attachments/upload</code>) to get <code>attachmentId</code>, then pass <code>attachmentIds[]</code> to <code>POST /v1/emails/send</code> so the send payload stays lightweight and doesn't time out!</p>
+            </div>
+            <div class="box" style="font-family:monospace; font-size:9.4px; line-height:13.8px;">
+                <strong style="font-family:sans-serif; color:#1e3a8a;">Step 3: API Designing (Skip in 45-min interview unless asked)</strong>
+                <br><strong>Create Account:</strong> <code>POST /v1/accounts/register</code>
+                <br><strong>Send Email:</strong> <code>POST /v1/emails/send</code>
+                <br><code>Body: { to: [], cc: [], bcc: [], subject, body, attachmentIds[] }</code>
+                <br><strong>Get Email:</strong> <code>GET /v1/emails/{emailId_UUID}</code>
+                <br><code>Res: { full Email object + attachments }</code>
+                <br><strong>Search:</strong> <code>GET /v1/search?q="meeting tomorrow"&amp;userId=123&amp;limit=20</code>
+                <br><code>Res: { results: [EmailMetadata + snippets] }</code>
+                <br><strong>Upload Attachment:</strong> <code>POST /v1/attachments/upload (multipart form)</code> &rarr; <code>{ attachmentId, storageUrl }</code>
+            </div>
+        </div>
+
+        <h2 class="section">4. High Level Designing (HLD)</h2>
+        <div class="tree-wrap" style="padding:8px;">
+            <svg width="700" height="190" viewBox="0 0 700 190" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr20" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                        <polygon points="0 0, 8 3, 0 6" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <rect x="16" y="16" width="58" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="16" y="42" width="58" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="16" y="68" width="58" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="16" y="94" width="58" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="16" y="120" width="58" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="45" y="158" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">clients/users/</text>
+                <text x="45" y="170" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">webclient</text>
+
+                <line x1="74" y1="25" x2="128" y2="58" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20)"/>
+                <line x1="74" y1="51" x2="128" y2="68" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20)"/>
+                <line x1="74" y1="77" x2="128" y2="78" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20)"/>
+                <line x1="74" y1="103" x2="128" y2="88" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20)"/>
+                <line x1="74" y1="129" x2="128" y2="98" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20)"/>
+
+                <rect x="131" y="20" width="96" height="122" rx="10" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.6"/>
+                <text x="179" y="68" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a8a">Load</text>
+                <text x="179" y="82" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a8a">Balancer</text>
+                <text x="179" y="96" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a8a">&amp; API</text>
+                <text x="179" y="110" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <rect x="276" y="14" width="92" height="28" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.4"/>
+                <text x="322" y="32" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">User Svc</text>
+
+                <rect x="276" y="54" width="92" height="28" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="322" y="72" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Compose Svc</text>
+
+                <rect x="276" y="96" width="92" height="28" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.4"/>
+                <text x="322" y="114" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Mail Send Svc</text>
+
+                <rect x="276" y="140" width="92" height="28" rx="6" fill="#ecfdf5" stroke="#065f46" stroke-width="1.4"/>
+                <text x="322" y="158" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Search Svc</text>
+
+                <line x1="227" y1="54" x2="273" y2="30" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="227" y1="74" x2="273" y2="68" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="227" y1="96" x2="273" y2="108" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="227" y1="118" x2="273" y2="152" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+
+                <ellipse cx="470" cy="24" rx="48" ry="17" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+                <text x="470" y="28" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0369a1">User DB</text>
+
+                <ellipse cx="470" cy="68" rx="48" ry="17" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.4"/>
+                <text x="470" y="72" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#854d0e">Draft DB</text>
+
+                <rect x="434" y="98" width="72" height="28" rx="7" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.4"/>
+                <text x="470" y="116" text-anchor="middle" font-size="11" font-weight="bold" fill="#6b21a8">SMTP</text>
+
+                <ellipse cx="470" cy="154" rx="52" ry="19" fill="#fff7ed" stroke="#9a3412" stroke-width="1.4"/>
+                <text x="470" y="158" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#9a3412">Mailbox DB</text>
+
+                <text x="615" y="42" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Outside internet</text>
+                <text x="615" y="55" text-anchor="middle" font-size="10.5" fill="#475569">(Receiver SMTP)</text>
+
+                <line x1="368" y1="28" x2="419" y2="25" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="368" y1="68" x2="419" y2="68" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="368" y1="110" x2="431" y2="112" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="368" y1="118" x2="424" y2="144" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="368" y1="154" x2="415" y2="154" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+                <line x1="506" y1="104" x2="572" y2="60" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr20)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 20: Gmail / Outlook</div>
+        <div class="page-number">Page 1 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Designing (LLD) &mdash; Full Architecture Diagram</h2>
+        <div class="tree-wrap" style="padding:5px;">
+            <svg width="705" height="445" viewBox="0 0 705 445" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr20d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients -->
+                <rect x="6" y="138" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="162" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="186" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="210" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="234" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <text x="25" y="266" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">clients/users/</text>
+                <text x="25" y="276" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">webclient</text>
+
+                <!-- LB & API GW -->
+                <rect x="64" y="124" width="60" height="130" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.4"/>
+                <text x="94" y="172" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">Load</text>
+                <text x="94" y="183" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">Balancer</text>
+                <text x="94" y="194" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e3a8a">&amp; API</text>
+                <text x="94" y="205" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="44" y1="146" x2="62" y2="156" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="44" y1="170" x2="62" y2="174" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="44" y1="194" x2="62" y2="192" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="44" y1="218" x2="62" y2="210" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="44" y1="242" x2="62" y2="228" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- Signed URL dashed arc to S3 -->
+                <path d="M 30 138 Q 95 72 238 118" fill="none" stroke="#991b1b" stroke-width="1.1" stroke-dasharray="3,2" marker-end="url(#arr20d)"/>
+                <text x="108" y="88" text-anchor="middle" font-size="8" font-weight="bold" fill="#991b1b">- signed-url</text>
+
+                <!-- User cache, User Svc, User DB -->
+                <ellipse cx="182" cy="40" rx="34" ry="15" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.3"/>
+                <text x="182" y="44" text-anchor="middle" font-size="9" font-weight="bold" fill="#854d0e">User cache</text>
+
+                <rect x="148" y="96" width="60" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="178" y="112" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">User Svc</text>
+
+                <ellipse cx="268" cy="78" rx="32" ry="15" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.3"/>
+                <text x="268" y="82" text-anchor="middle" font-size="9" font-weight="bold" fill="#0369a1">User DB</text>
+
+                <line x1="178" y1="96" x2="181" y2="57" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="208" y1="102" x2="236" y2="86" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- Compose Svc, Mail Send Svc, Search Svc -->
+                <rect x="142" y="156" width="64" height="24" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="174" y="172" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Compose Svc</text>
+
+                <rect x="138" y="206" width="66" height="26" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.3"/>
+                <text x="171" y="218" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Mail Send</text>
+                <text x="171" y="228" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="142" y="266" width="64" height="24" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.3"/>
+                <text x="174" y="282" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Search Svc</text>
+
+                <line x1="124" y1="146" x2="152" y2="122" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="124" y1="172" x2="140" y2="168" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="124" y1="202" x2="136" y2="214" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="124" y1="234" x2="142" y2="270" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="174" y1="156" x2="176" y2="122" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- S3, Draft DB, Mailbox DB, Metadata DB, Elastic Search, Aggregator -->
+                <ellipse cx="264" cy="120" rx="24" ry="13" fill="#fee2e2" stroke="#991b1b" stroke-width="1.3"/>
+                <text x="264" y="124" text-anchor="middle" font-size="9" font-weight="bold" fill="#991b1b">S3</text>
+
+                <ellipse cx="272" cy="170" rx="30" ry="14" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.3"/>
+                <text x="272" y="174" text-anchor="middle" font-size="8.8" font-weight="bold" fill="#854d0e">Draft DB</text>
+
+                <ellipse cx="276" cy="242" rx="36" ry="16" fill="#fff7ed" stroke="#9a3412" stroke-width="1.4"/>
+                <text x="276" y="246" text-anchor="middle" font-size="8.8" font-weight="bold" fill="#9a3412">Mailbox DB</text>
+                <text x="292" y="267" text-anchor="middle" font-size="7.2" fill="#334155">- Outbox_Email</text>
+                <text x="292" y="276" text-anchor="middle" font-size="7.2" fill="#334155">- MailboxItem</text>
+
+                <rect x="142" y="310" width="64" height="24" rx="5" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+                <text x="174" y="321" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#854d0e">Elastic Search</text>
+                <text x="174" y="330" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#854d0e">Eng</text>
+
+                <ellipse cx="308" cy="316" rx="36" ry="15" fill="#fff7ed" stroke="#9a3412" stroke-width="1.2"/>
+                <text x="308" y="315" text-anchor="middle" font-size="7" font-weight="bold" fill="#9a3412">Mailbox Metadata</text>
+                <text x="308" y="324" text-anchor="middle" font-size="7" font-weight="bold" fill="#9a3412">DB</text>
+
+                <rect x="222" y="346" width="58" height="22" rx="5" fill="#fff" stroke="#475569" stroke-width="1.1"/>
+                <text x="251" y="356" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Aggregator</text>
+                <text x="251" y="365" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <line x1="206" y1="162" x2="244" y2="128" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="206" y1="170" x2="240" y2="170" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="204" y1="212" x2="248" y2="180" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="204" y1="224" x2="242" y2="238" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="174" y1="290" x2="174" y2="308" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="286" y1="258" x2="302" y2="300" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="222" y1="352" x2="200" y2="335" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="254" y1="346" x2="270" y2="260" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="278" y1="346" x2="294" y2="331" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- S3 Validation DB, Attachment Scanner, Attachment Check Svc -->
+                <ellipse cx="384" cy="68" rx="34" ry="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.2"/>
+                <text x="384" y="67" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#0369a1">S3 validation</text>
+                <text x="384" y="76" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#0369a1">DB</text>
+
+                <rect x="316" y="106" width="58" height="24" rx="5" fill="#fff" stroke="#475569" stroke-width="1.1"/>
+                <text x="345" y="117" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Attachment</text>
+                <text x="345" y="126" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Scanner</text>
+
+                <rect x="388" y="106" width="58" height="24" rx="5" fill="#fff" stroke="#475569" stroke-width="1.1"/>
+                <text x="417" y="117" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Attachment</text>
+                <text x="417" y="126" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Check Svc</text>
+
+                <line x1="316" y1="118" x2="290" y2="119" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="350" y1="106" x2="366" y2="82" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="414" y1="106" x2="400" y2="82" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- Outbox Consumer Svc -> Kafka -> Outbox Delivery Orchestrator -->
+                <rect x="330" y="196" width="68" height="24" rx="5" fill="#fff" stroke="#475569" stroke-width="1.2"/>
+                <text x="364" y="207" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#1e293b">Outbox Consumer</text>
+                <text x="364" y="216" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="382" y="156" width="46" height="22" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="405" y="171" text-anchor="middle" font-size="9" font-weight="bold" fill="#92400e">Kafka</text>
+
+                <line x1="330" y1="216" x2="306" y2="232" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="372" y1="196" x2="394" y2="180" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- Outbox Delivery Orchestrator -->
+                <rect x="466" y="106" width="76" height="28" rx="6" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.4"/>
+                <text x="504" y="119" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#6b21a8">Outbox Delivery</text>
+                <text x="504" y="128" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#6b21a8">Orchestrator</text>
+
+                <line x1="466" y1="120" x2="448" y2="118" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="468" y1="134" x2="428" y2="156" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <!-- Spam/Malware, Policy Check, Validation DB, Notification Svc -->
+                <rect x="404" y="232" width="68" height="28" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.2"/>
+                <text x="438" y="244" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#991b1b">Spam/Malware</text>
+                <text x="438" y="253" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#991b1b">Filtering Svc</text>
+
+                <rect x="498" y="230" width="62" height="22" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="529" y="244" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Policy Check</text>
+
+                <ellipse cx="526" cy="174" rx="30" ry="15" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.2"/>
+                <text x="526" y="173" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#0369a1">Validation</text>
+                <text x="526" y="182" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#0369a1">DB</text>
+
+                <rect x="446" y="294" width="76" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="484" y="309" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Notification Svc</text>
+
+                <line x1="488" y1="134" x2="444" y2="230" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="502" y1="134" x2="508" y2="228" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="514" y1="134" x2="522" y2="158" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="472" y1="234" x2="508" y2="188" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="528" y1="230" x2="526" y2="191" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+
+                <line x1="446" y1="260" x2="470" y2="292" stroke="#991b1b" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#arr20d)"/>
+                <line x1="520" y1="252" x2="498" y2="292" stroke="#991b1b" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#arr20d)"/>
+
+                <!-- Right Kafka, MX Cache, MX Resolver, SMTP Relay Workers, Receiver SMTP, Delivery Cons -->
+                <rect x="556" y="106" width="46" height="22" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="579" y="121" text-anchor="middle" font-size="9" font-weight="bold" fill="#92400e">Kakfa</text>
+                <line x1="542" y1="117" x2="554" y2="117" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20d)"/>
+
+                <ellipse cx="598" cy="24" rx="28" ry="13" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+                <text x="598" y="28" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#854d0e">MX Cache</text>
+
+                <ellipse cx="662" cy="24" rx="32" ry="13" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.2"/>
+                <text x="662" y="28" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#0369a1">MX Resolver</text>
+
+                <rect x="596" y="58" width="58" height="24" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.3"/>
+                <text x="625" y="69" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#991b1b">SMTP Relay</text>
+                <text x="625" y="78" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#991b1b">Workers</text>
+
+                <text x="682" y="72" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Receiver</text>
+                <text x="682" y="82" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">SMTP</text>
+
+                <line x1="618" y1="58" x2="604" y2="38" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="636" y1="58" x2="654" y2="38" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="614" y1="82" x2="592" y2="104" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <line x1="654" y1="70" x2="672" y2="62" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr20d)"/>
+
+                <!-- Delivery Cons -->
+                <rect x="614" y="160" width="60" height="22" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="644" y="174" text-anchor="middle" font-size="8" font-weight="bold" fill="#065f46">Delivery Cons</text>
+
+                <line x1="632" y1="160" x2="596" y2="129" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <path d="M 624 182 Q 590 360 314 252" fill="none" stroke="#065f46" stroke-width="1.1" marker-end="url(#arr20d)"/>
+                <path d="M 644 182 Q 664 272 524 306" fill="none" stroke="#1e3a8a" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#arr20d)"/>
+
+                <!-- Inbound SMTP Service -->
+                <text x="24" y="378" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Outlook/Yahoo</text>
+                <text x="24" y="388" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">SMTP</text>
+
+                <rect x="68" y="380" width="84" height="26" rx="5" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.3"/>
+                <text x="110" y="392" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">Inbound SMTP</text>
+                <text x="110" y="401" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">Service</text>
+
+                <line x1="48" y1="384" x2="66" y2="390" stroke="#1e293b" stroke-width="1" marker-end="url(#arr20d)"/>
+                <path d="M 152 396 Q 690 436 588 130" fill="none" stroke="#6b21a8" stroke-width="1.1" marker-end="url(#arr20d)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">DB Schemas &amp; Kafka Topics (From Whiteboard)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:9.8px; line-height:13.2px;">
+                <strong><code>UserDB</code> (Spanner/BigTable or Postgres, sharded by <code>emailId</code>):</strong>
+                <code>user_id</code>, <code>emailId</code> (PK!), <code>password_hash</code>, <code>status</code>, <code>..metadata</code>.
+                <br><strong><code>Mailbox_items</code> &amp; <code>Outbox</code> (<code>Mailbox DB</code>):</strong>
+                <code>user_id</code>, <code>message_id</code>, <code>thread_id</code>, <code>from_email</code>, <code>to_emails</code>, <code>subject</code>, <code>has_attachment</code>, <code>url_attachment</code> (+ <code>status</code> in <code>Outbox</code>).
+                <br><strong><code>ValidationDB</code>:</strong> <code>messageId</code>, <code>sender_user_id (uuid/int64)</code>, <code>recipient_email</code>, <code>recipient_domain</code>, <code>route_type (INTERNAL|EXTERNAL)</code>, <code>policy_check</code>, <code>spam_check (PASS|FAIL|PENDING)</code>, <code>attachment_check</code>, <code>status</code>.
+            </div>
+            <div class="box" style="font-size:9.8px; line-height:13.2px;">
+                <strong>6 Kafka Topics (Right Broker):</strong>
+                <br>&bull; <code>outbound_send_requested</code> (external domain emails)
+                <br>&bull; <code>smtp_delivery_queue</code> (post-validation SMTP queue)
+                <br>&bull; <code>internal_delivery_requested</code> (same-domain / inbound emails)
+                <br>&bull; <code>delay_queue</code> (slow validations parked here)
+                <br>&bull; <code>email_check_status</code>
+                <br>&bull; <code>delivery_status</code> (updates <code>Outbox_Email</code> &rarr; <code>MailboxItem</code>)
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 20: Gmail / Outlook</div>
+        <div class="page-number">Page 2 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Details &mdash; Autocomplete, Validation &amp; 15-Step SMTP</h2>
+
+        <h3 class="subsection">A. User Service: 5 Autocomplete Scenarios &amp; Consistent Hashing</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:11px; line-height:15px;">
+                <strong>5 Autocomplete Scenarios (Whiteboard):</strong>
+                <ol style="margin-top:3px; padding-left:16px;">
+                    <li>Sending to unknown (1st time): <strong>no autosuggestion</strong>.</li>
+                    <li>Sending outside org (1st time): <strong>no autosuggestion</strong>.</li>
+                    <li>Sending to unknown (1st time onwards): <strong>autosuggestion</strong> (now in cache!).</li>
+                    <li>Sending to known (in Google Contacts): <strong>autosuggestion</strong>.</li>
+                    <li>Sending to unknown (within org): <strong>show contact on click of Enter</strong> (scans <code>User DB</code> on cache miss!).</li>
+                </ol>
+            </div>
+            <div class="box" style="font-size:11px; line-height:15px;">
+                <strong>User Cache + Sharding + Concurrency:</strong>
+                <ul style="margin-top:3px; padding-left:16px;">
+                    <li><strong><code>User cache</code>:</strong> Stores top <code>25/50</code> most-sent email IDs + personal Google Contacts per user. Lookup: (1) Check local cache &rarr; (2) Cache hit returns details &rarr; (3) Miss scans <code>User DB</code> only on Enter!</li>
+                    <li><strong>Consistent Hashing:</strong> <code>User DB</code> is sharded by <code>emailId</code> using <strong>consistent hashing</strong> (avoiding fixed <code>mod N</code> re-sharding pain) + indexed on <code>emailId</code>.</li>
+                    <li><strong>Concurrent Signup Guard:</strong> Make <code>emailId</code> the <strong>Primary Key</strong> so two users can never register the same email simultaneously.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 class="subsection">B. Compose, Outbox Pattern &amp; Async Validation Pipeline</h3>
+        <ul style="margin-top:4px; padding-left:18px; font-size:11.4px; line-height:15.8px;">
+            <li><strong>Compose &amp; Send:</strong> <code>Compose Svc</code> saves text/recipients in <code>Draft DB</code> and attachments directly in <code>S3</code> (via signed URL). Clicking Send hits <code>Mail Send Svc</code> (lightweight pre-validation only) &rarr; fetches draft &rarr; writes to <code>Outbox_Email</code> in <code>Mailbox DB</code> &rarr; <code>Outbox Consumer Svc</code> (CDC) pushes to <code>Kafka</code> (zero lost emails!).</li>
+            <li><strong>Precomputed Attachment Scan:</strong> Scanning <code>.exe</code>/malware is slow, so <code>Attachment Scanner</code> scans files <em>as soon as uploaded to S3</em> and stores results in <code>S3 validation DB</code>. At send time, <code>Attachment Check Svc</code> just reads the precomputed result!</li>
+            <li><strong>Non-blocking Async Orchestrator + <code>Validation DB</code>:</strong> <code>Outbox Delivery Orchestrator</code> triggers <code>Spam/Malware Filtering Svc</code>, <code>Policy Check</code> (enterprise rules), and <code>Attachment Check Svc</code> <strong>in parallel</strong>. Why <code>Validation DB</code>? If Policy Check is down for 15 mins, we track per-check flags (<code>PASS/FAIL/PENDING</code>) instead of blocking threads. On failure, <code>Notification Svc</code> alerts the sender.</li>
+        </ul>
+
+        <h3 class="subsection">C. 15-Step SMTP Relay Connection (Gmail &rarr; Outlook/Yahoo) &amp; Search</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:9.8px; line-height:13.4px;">
+                <strong>Steps to Connect SMTP Server (Whiteboard):</strong>
+                <br>1. (Outbox/Yahoo) DNS Request: <code>dig MX outlook.com</code> (via <code>MX Resolver</code> + <code>MX Cache</code>)
+                <br>2. MX Resolver Response (lower number = higher priority):
+                <br>&nbsp;&nbsp;<code>10 outlook-com.olc.protection.outlook.com</code>
+                <br>&nbsp;&nbsp;<code>20 outlook1-com.olc.protection.outlook.com</code>
+                <br>3. Gmail opens <strong>TCP connection</strong> to that host (<strong>port 25</strong>)
+                <br>4. SMTP handshake starts &rarr; 5. (Outlook) <code>220 outlook.com ESMTP ready</code>
+                <br>6. (Gmail) <code>EHLO gmail.com</code> &rarr; 7. (Outlook) <code>250 OK + extensions</code>
+                <br>8. (Gmail) <code>MAIL FROM:&lt;alice@gmail.com&gt;</code> &rarr; 9. (Outlook) <code>250 OK</code>
+                <br>10. (Gmail) <code>RCPT TO:&lt;bob@outlook.com&gt;</code> &rarr; 11. (Outlook) <code>250 2.1.5 Recipient OK</code> (validates Bob exists!)
+                <br>12. (Gmail) <code>DATA</code> &rarr; 13. (Outlook) <code>354 Start mail input</code>
+                <br>14. (Gmail) streams Headers + Body + Attachments (<strong>MIME encoded</strong>)
+                <br>15. (Outlook) <code>250 OK</code> (after all validation at Outlook is done)
+            </div>
+            <div class="box" style="font-size:11px; line-height:15px;">
+                <strong>Search Optimization &amp; Inbound Mail:</strong>
+                <ul style="margin-top:3px; padding-left:16px;">
+                    <li><strong><code>Aggregator Svc</code> + <code>Elastic Search Eng</code>:</strong> Email bodies live in <code>Mailbox DB</code> while sender/subject/metadata live in <code>Mailbox Metadata DB</code>. <code>Aggregator Svc</code> pre-joins both into <code>Elastic Search Eng</code> so <code>Search Svc</code> never does runtime DB joins.</li>
+                    <li><strong><code>Inbound SMTP Service</code>:</strong> Receives incoming emails from Outlook/Yahoo SMTP &rarr; pushes to <code>Kafka (internal_delivery_requested)</code> &rarr; <code>Delivery Cons</code> writes to <code>MailboxItem</code> &rarr; <code>Notification Svc</code> pushes new-mail popup!</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 20: Gmail / Outlook</div>
+        <div class="page-number">Page 3 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section" id="cheatsheet">Quick Cheat Sheet &amp; Source Flags</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Flow / Component</th>
+                    <th>Tech / Pattern</th>
+                    <th>Key Design Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Account Uniqueness</strong></td>
+                    <td><code>User DB</code> sharded by <code>emailId</code> (Consistent Hashing) + PK</td>
+                    <td>Prevents duplicate email registration concurrently; scales to 1.8B+ users</td>
+                </tr>
+                <tr>
+                    <td><strong>Autocomplete</strong></td>
+                    <td><code>User cache</code> (top 25/50 sent + Contacts)</td>
+                    <td>Avoids hitting <code>User DB</code> until Enter is pressed on unknown internal user</td>
+                </tr>
+                <tr>
+                    <td><strong>Reliable Send</strong></td>
+                    <td><code>Outbox_Email</code> + <code>Outbox Consumer Svc</code> &rarr; Kafka</td>
+                    <td>Zero lost emails; decouples send latency from async spam/policy checks</td>
+                </tr>
+                <tr>
+                    <td><strong>Attachment Scan</strong></td>
+                    <td><code>Attachment Scanner</code> &rarr; <code>S3 validation DB</code></td>
+                    <td>Precomputes malware scan on upload instead of blocking email send path</td>
+                </tr>
+                <tr>
+                    <td><strong>External Delivery</strong></td>
+                    <td><code>MX Cache/Resolver</code> + <code>SMTP Relay Workers</code> (Port 25)</td>
+                    <td>15-step SMTP handshake with priority-ordered MX records &amp; MIME encoding</td>
+                </tr>
+                <tr>
+                    <td><strong>Fast Search</strong></td>
+                    <td><code>Aggregator Svc</code> &rarr; <code>Elastic Search Eng</code></td>
+                    <td>Pre-joins <code>Mailbox DB</code> + <code>Mailbox Metadata DB</code></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:12px;">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Key Numbers &amp; Codes</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <code>1.8B+</code> users, billions of emails</li>
+                    <li><strong>User Cache:</strong> Top <code>25/50</code> most-sent email IDs</li>
+                    <li><strong>SMTP Port:</strong> TCP <code>Port 25</code></li>
+                    <li><strong>SMTP Codes:</strong> <code>220</code> ready, <code>250</code> OK, <code>354</code> start mail input</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Whiteboard typos:</strong> <code>Kakfa</code> (right Kafka box), <code>Within Gamil</code> (Gmail), <code>uuId/int64</code>, <code>Outbox/Yahoo</code> in Step 1 (Outlook/Yahoo).</li>
+                    <li><strong>MX Cache vs Resolver:</strong> Whiteboard draws `SMTP Relay Workers` &rarr; `MX Cache` and `MX Resolver` directly (omitting cache-miss arrow between `MX Cache` and `MX Resolver` mentioned in speech).</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 20: Gmail / Outlook</div>
+        <div class="page-number">Page 4 of 4</div>
+    </div>
+</body>
+
+</html>

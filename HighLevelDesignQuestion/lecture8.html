@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 8: Design Chat Application (WhatsApp / Messenger)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture7.html">Prev: Proximity Search</a>
+            &nbsp;|&nbsp;
+            <span>HLD 8 &mdash; Chat Application (WhatsApp / Messenger)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture9.html">Next: Distributed Job Scheduler &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Chat Server (WhatsApp / Facebook Messenger)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 8 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture8.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Chat Server?</strong> A platform where users can send and receive text and media messages with friends (1-to-1) and groups in near real time.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (6)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17px;">
+                    <li>User should be able to <strong>register / login</strong> (phone # for WhatsApp; email for Messenger).</li>
+                    <li><strong>One-to-one messaging</strong>.</li>
+                    <li><strong>Group messaging</strong>.</li>
+                    <li>Support both <strong>Text &amp; Media</strong> (images, videos).</li>
+                    <li><strong>Message history</strong>.</li>
+                    <li><strong>Delivery / Read receipts</strong> (1 tick = sent, 2 ticks = delivered, blue tick = read).</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements (4)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17px;">
+                    <li><strong>Scale:</strong> <strong>1 Billion users</strong>, <strong>100 msg/day</strong> &rarr; <strong>100B msg/day</strong> (<code>1KB &times; 100B = 100TB/day</code>).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong> (eventual consistency, ~0 downtime).</li>
+                    <li><strong>Low latency:</strong> <strong>&lt; 300ms</strong> message delivery.</li>
+                    <li><strong>Highly reliable:</strong> <strong>Zero message loss</strong>.</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Group</code></span>
+            <span>3. <code>Message / Chat</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3)</h2>
+        <div class="two-col" style="font-size:11.8px; line-height:17px;">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Auth &amp; One-To-One:</strong><br>
+                1. <code>POST /v1/user/register {userName, email/phone...}</code> (+ login/update)<br>
+                <em>One-To-One:</em><br>
+                1. <code>WS: /v1/messages/send</code> (WebSocket)<br>
+                2. <code>GET /v1/chat/{userId}: List&lt;Chat&gt; :Pagination</code><br>
+                3. <code>GET /v1/message/{userId}/{receiverId}</code> <strong>:Lazy Load</strong>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Group Messaging:</strong><br>
+                1. <code>POST /v1/groups/create</code><br>
+                2. <code>POST /v1/groups/{groupId}/add</code><br>
+                3. <code>POST /v1/groups/{groupId}/remove</code><br>
+                1. <code>WS: /v1/messages/send</code><br>
+                2. <code>GET: /v1/groups/{groupId}/message: Lazy Load</code>
+            </div>
+        </div>
+        <p class="small-note"><em>Why Lazy Load instead of 1-2-3 Pagination?</em> In chat, you scroll up to load older message offsets on demand. Also, delivery/read receipts &amp; media sending happen over WebSockets (no extra REST endpoints needed).</p>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 175" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a8h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="16" y="24" width="54" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="54" width="54" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="84" width="54" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="114" width="54" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="43" y="156" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">user/client</text>
+
+                <line x1="70" y1="35" x2="118" y2="68" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <line x1="70" y1="65" x2="118" y2="78" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <line x1="70" y1="95" x2="118" y2="88" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <line x1="70" y1="125" x2="118" y2="98" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+
+                <rect x="122" y="22" width="108" height="122" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="176" y="54" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + Gateway</text>
+                <text x="130" y="74" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- auth &amp; authz</text>
+                <text x="130" y="86" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- routing</text>
+                <text x="130" y="98" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- rate limiting</text>
+
+                <line x1="230" y1="54" x2="300" y2="28" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <line x1="230" y1="84" x2="300" y2="84" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <line x1="230" y1="114" x2="300" y2="140" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+
+                <rect x="304" y="12" width="106" height="30" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="357" y="31" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="304" y="68" width="106" height="30" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="357" y="87" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chat Svc</text>
+
+                <rect x="304" y="126" width="106" height="30" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="357" y="145" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Group Svc</text>
+
+                <line x1="410" y1="27" x2="482" y2="27" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <ellipse cx="526" cy="27" rx="40" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="526" y="31" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+
+                <line x1="410" y1="78" x2="482" y2="68" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <ellipse cx="526" cy="68" rx="40" ry="17" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="526" y="72" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Chat DB</text>
+
+                <line x1="410" y1="90" x2="482" y2="108" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <ellipse cx="526" cy="108" rx="40" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="526" y="112" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Blob</text>
+
+                <line x1="410" y1="142" x2="482" y2="146" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a8h)"/>
+                <ellipse cx="526" cy="146" rx="40" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="526" y="150" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Group DB</text>
+            </svg>
+        </div>
+
+        <h2 class="section">5. Why WebSockets? (Comparing 4 Connection Protocols)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Protocol</th>
+                    <th style="width:38%;">How It Works</th>
+                    <th style="width:42%;">Why Good / Bad for 1B-User Chat</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>1. HTTP (Short)</strong></td>
+                    <td>Client POSTs msg, then repeatedly GETs for replies.</td>
+                    <td><strong>Bad:</strong> Infinite unnecessary GET polling when friend isn't replying!</td>
+                </tr>
+                <tr>
+                    <td><strong>2. Long Polling</strong></td>
+                    <td>Client holds GET open (e.g., 30s) waiting for reply.</td>
+                    <td><strong>Bad:</strong> Times out every 30s and reconnects repeatedly &mdash; wastes connections.</td>
+                </tr>
+                <tr>
+                    <td><strong>3. SSE (Server-Sent Events)</strong></td>
+                    <td>Unidirectional server&rarr;client push; client still POSTs via HTTP.</td>
+                    <td><strong>Bad:</strong> Requires 2&ndash;3 separate calls (POST + SSE notification + GET) per message.</td>
+                </tr>
+                <tr>
+                    <td><strong>4. WebSocket</strong></td>
+                    <td><strong>Full-duplex bidirectional</strong> persistent connection (starts as HTTP upgrade handshake).</td>
+                    <td><strong>CHOSEN!</strong> Single persistent pipe for sending, receiving, &amp; tick acknowledgements in &lt;300ms!</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part A &mdash; User, Group, Media (S3/CDN) &amp; Search</h2>
+
+        <h3 class="subsection">A. User Service (PostgreSQL + JWT)</h3>
+        <ul>
+            <li><strong>UserDB (PostgreSQL):</strong> Scales better than MySQL. Schema: <code>(userId, username, email, phone, status, lastSeen, metadata)</code>. Issues <strong>JWT / session token</strong> on login.</li>
+        </ul>
+
+        <h3 class="subsection">B. Group Service (PostgreSQL &mdash; 2 Tables)</h3>
+        <ul>
+            <li>Creates/modifies groups AND returns all <code>userId</code>s in a <code>groupId</code> when a group message arrives.</li>
+            <li><strong>GroupDB (Postgres):</strong> <code>(groupId, groupName, description, ..metadata)</code>.</li>
+            <li><strong>GroupMappingDB (Postgres):</strong> <code>(id [auto-inc], groupId, userId, joinedDate, metadata)</code> &mdash; needs auto-inc <code>id</code> because <code>groupId</code> repeats for every member!</li>
+        </ul>
+
+        <h3 class="subsection">C. Media Messages (HTTP Upload &rarr; S3 &rarr; CDN &rarr; WebSocket URL)</h3>
+        <ol>
+            <li>Images/videos are <strong>NOT</strong> sent raw over WebSockets! Instead, client uploads via HTTP to <strong>Media Upload Svc &rarr; S3</strong> (stores <code>image, video</code>).</li>
+            <li><code>Media Upload Svc</code> returns the <strong>S3 URL</strong> &rarr; client sends that URL over <strong>WebSocket</strong> just like a text message (saved in <code>ChatDB</code> with <code>type = image/video</code>).</li>
+            <li>Receivers fetch media from regional <strong>CDN</strong> (edge cache; falls back to S3 on cache miss).</li>
+        </ol>
+
+        <h3 class="subsection">D. Message Search &amp; History (Elasticsearch + Local Storage)</h3>
+        <ul>
+            <li><strong>Msg Search Svc &rarr; Elasticsearch</strong> (synced via <code>CDC</code> from <code>ChatDB</code>) for keyword search &amp; lazy-loading history.</li>
+            <li><em>WhatsApp Storage Note:</em> WhatsApp stores chat history locally on your phone (e.g., Android local storage) to avoid hitting backend DBs for old messages; however, a backend <strong>ChatDB</strong> is still needed to hold <strong>unsent messages</strong> while a receiver is offline (and can delete them once delivered!).</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">7. LLD Part B &mdash; WebSocket Registry, Redis Stream &amp; Receipts</h2>
+
+        <h3 class="subsection">1. Dedicated WebSocket Gateway + Sticky WebSocket Registry</h3>
+        <ul>
+            <li>We separate HTTP traffic (<code>LB + Gateway</code>) from WebSocket traffic (<strong><code>WebSocket Gateway + LB</code></strong>).</li>
+            <li><strong>Why a WebSocket Registry (Redis Cache)?</strong> User 1 connects to <code>Chat Svc 1 (webConnectConn1)</code>, User 4 connects to <code>Chat Svc 2 (webConnectConn2)</code>. When User 1 sends <code>send(msg, user1, user4)</code>, <code>Chat Svc 1</code> checks <strong>Redis Registry</strong> to find which server holds User 4 (and Gateway uses it for sticky reconnects).</li>
+            <li><strong>TTL (~1 min) &amp; Online/Last Seen:</strong> 1B users cannot hold 1B open WS connections (too memory-heavy)! Each registry entry has a <strong>TTL</strong>. When idle/disconnected, Redis drops it &rarr; <strong>CDC</strong> notifies <strong>User management Svc</strong> to update <code>status</code> &amp; <code>lastSeen</code> in <code>UserDB</code>.</li>
+        </ul>
+
+        <h3 class="subsection">2. Why Redis Stream (Instead of Kafka) + ChatDB (Cassandra)</h3>
+        <ul>
+            <li><strong>Redis Stream (<code>messages, channel</code>):</strong> Lighter and <strong>lower latency</strong> than Kafka &mdash; critical for our <strong>&lt;300ms</strong> target! Each Chat Svc subscribes to its channel.</li>
+            <li><strong>Message Svc (Consumer) &rarr; ChatDB (Cassandra - writeDB):</strong> Write-heavy <strong>100B msg/day (100TB/day)</strong> needs Cassandra! Schema: <code>(id [UUID], chatId, messageId, senderId, receiverId, message, type, timestamp, deliveryStatus)</code>.</li>
+            <li><strong>Offline Users:</strong> If receiver isn't in Redis Registry, push to offline Redis Stream channel &rarr; <strong>Notification Svc</strong> sends push via <strong>FCM</strong> (Android) / <strong>APN</strong> (iOS), and <strong>Message Svc</strong> persists it in <code>ChatDB</code>. When user comes back online, <strong><code>Msg Svc</code></strong> (<code>retrieve all unsent msg</code>) fetches pending messages!</li>
+            <li><strong>Group Messaging:</strong> <code>Chat Svc</code> fetches all members from <code>Group Svc</code> and loops over each <code>userId</code> individually (checking Redis Registry: online &rarr; push to their channel; offline &rarr; persist + push notification), enabling per-member delivery/read receipts!</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Whiteboard Diagram (4. Low Level Designing)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 470" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a8d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- CDN -->
+                <ellipse cx="145" cy="30" rx="28" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="145" y="34" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CDN</text>
+
+                <!-- Users -->
+                <rect x="12" y="130" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="33" y="124" font-family="Courier New, monospace" font-size="8.5" fill="#1e3a5f" text-anchor="middle">user1</text>
+                <rect x="12" y="176" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="33" y="170" font-family="Courier New, monospace" font-size="8.5" fill="#1e3a5f" text-anchor="middle">user4</text>
+                <rect x="12" y="218" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="33" y="254" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">user/client</text>
+
+                <line x1="33" y1="130" x2="122" y2="42" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+
+                <!-- LB + Gateway -->
+                <rect x="82" y="112" width="76" height="92" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="120" y="140" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + Gateway</text>
+                <text x="88" y="156" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- auth, routing,</text>
+                <text x="88" y="166" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">  rate limiting</text>
+
+                <!-- WebSocket Gateway + LB -->
+                <rect x="82" y="236" width="76" height="98" rx="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="120" y="260" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">WebSocket</text>
+                <text x="120" y="272" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Gateway+LB</text>
+                <text x="88" y="290" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- auth, routing,</text>
+                <text x="88" y="300" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">  rate limiting</text>
+
+                <line x1="54" y1="142" x2="78" y2="148" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="54" y1="186" x2="78" y2="176" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="54" y1="152" x2="78" y2="254" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="54" y1="194" x2="78" y2="274" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="54" y1="228" x2="78" y2="294" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <text x="24" y="290" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">websocket</text>
+                <text x="24" y="300" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">connection</text>
+
+                <!-- Top HTTP Services -->
+                <line x1="158" y1="128" x2="210" y2="54" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="158" y1="144" x2="210" y2="92" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="158" y1="160" x2="210" y2="132" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="158" y1="178" x2="210" y2="172" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+
+                <rect x="214" y="40" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="256" y="56" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="214" y="78" width="96" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="262" y="94" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Media Upload Svc</text>
+
+                <rect x="214" y="118" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="256" y="134" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Msg Search Svc</text>
+
+                <rect x="214" y="158" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="256" y="174" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Group Svc</text>
+
+                <!-- UserDB, S3, Elastic Search, Group DB -->
+                <line x1="298" y1="48" x2="356" y2="30" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <ellipse cx="388" cy="28" rx="30" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="388" y="32" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <text x="424" y="20" font-family="Courier New, monospace" font-size="7" fill="#1e3a5f">UserDB (Postgres): userId, username, email, phone, status, lastSeen</text>
+
+                <line x1="310" y1="90" x2="404" y2="76" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <ellipse cx="434" cy="76" rx="28" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="434" y="80" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <text x="466" y="76" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- image / video</text>
+                <line x1="412" y1="68" x2="174" y2="32" stroke="#8c1c1c" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#a8d)"/>
+
+                <line x1="298" y1="128" x2="352" y2="122" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <ellipse cx="394" cy="122" rx="38" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="394" y="126" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic Search</text>
+
+                <line x1="298" y1="170" x2="348" y2="170" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <ellipse cx="382" cy="170" rx="32" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="382" y="174" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Group DB</text>
+                <text x="418" y="166" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">GroupDB + GroupMappingDB (Postgres)</text>
+
+                <!-- Chat Svc (WS) x3 -->
+                <line x1="158" y1="264" x2="210" y2="250" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="158" y1="286" x2="210" y2="296" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="158" y1="308" x2="210" y2="342" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <text x="172" y="228" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#1e3a5f">send(msg,user1,user4)</text>
+
+                <rect x="214" y="234" width="72" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="250" y="249" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chat Svc</text>
+                <text x="250" y="260" font-family="Courier New, monospace" font-size="8" fill="#8c1c1c" text-anchor="middle">(WS)</text>
+
+                <rect x="214" y="280" width="72" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="250" y="295" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chat Svc</text>
+                <text x="250" y="306" font-family="Courier New, monospace" font-size="8" fill="#8c1c1c" text-anchor="middle">(WS)</text>
+
+                <rect x="214" y="326" width="72" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="250" y="341" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chat Svc</text>
+                <text x="250" y="352" font-family="Courier New, monospace" font-size="8" fill="#8c1c1c" text-anchor="middle">(WS)</text>
+
+                <!-- Msg Svc (unsent) -->
+                <rect x="314" y="204" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="347" y="219" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Msg Svc</text>
+                <text x="300" y="198" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">- retrieve unsent msg</text>
+
+                <!-- Redis Stream -->
+                <ellipse cx="386" cy="296" rx="42" ry="22" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="386" y="300" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis Stream</text>
+                <text x="386" y="328" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a" text-anchor="middle">- messages, channel</text>
+                <line x1="286" y1="254" x2="346" y2="284" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a8d)"/>
+                <line x1="286" y1="296" x2="340" y2="296" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a8d)"/>
+                <line x1="286" y1="338" x2="346" y2="308" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a8d)"/>
+
+                <!-- Message Svc -> Chat DB -->
+                <rect x="404" y="210" width="76" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="442" y="226" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Message Svc</text>
+                <line x1="408" y1="276" x2="432" y2="236" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+
+                <ellipse cx="520" cy="144" rx="34" ry="18" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="520" y="148" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Chat DB</text>
+                <line x1="458" y1="210" x2="504" y2="162" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a8d)"/>
+                <line x1="486" y1="140" x2="434" y2="124" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <text x="466" y="128" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c">read</text>
+
+                <text x="560" y="138" font-family="Courier New, monospace" font-size="7" font-weight="bold" fill="#2f6b3a">ChatDB (Cassandra) - writeDB</text>
+                <text x="560" y="148" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">id, chatId, messageId, senderId,</text>
+                <text x="560" y="158" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">receiverId, message, type, ts, deliveryStatus</text>
+
+                <!-- Notification Svc + FCM/APN -->
+                <line x1="428" y1="296" x2="466" y2="296" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a8d)"/>
+                <rect x="470" y="284" width="84" height="24" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="512" y="300" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+
+                <line x1="554" y1="296" x2="578" y2="296" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <rect x="582" y="284" width="60" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="612" y="300" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">FCM/APN</text>
+
+                <!-- User management Svc -->
+                <rect x="590" y="182" width="114" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="647" y="198" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User management Svc</text>
+                <text x="647" y="218" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a" text-anchor="middle">- update status &amp; last seen</text>
+
+                <!-- Redis Cache Websocket Registry -->
+                <ellipse cx="386" cy="404" rx="54" ry="30" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="386" y="394" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">user1: wsConn1, TTL</text>
+                <text x="386" y="406" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">user2: wsConn2, TTL</text>
+                <text x="386" y="418" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">user3: wsConn3, TTL</text>
+                <text x="386" y="446" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Redis Cache: Websocket Registry</text>
+
+                <line x1="250" y1="358" x2="334" y2="396" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a8d)"/>
+                <line x1="440" y1="398" x2="640" y2="208" stroke="#8c1c1c" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#a8d)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">9. Complete Data Flow (All 11 Steps from Whiteboard)</h2>
+        <div class="box" style="font-size:12.2px; line-height:18.5px;">
+            <ol style="margin:0; padding-left:20px;">
+                <li>User opens WhatsApp &rarr; a <strong>WebSocket (HTTP upgrade) request</strong> goes to backend (after User Svc login/registration).</li>
+                <li>Backend checks <strong>Redis WebSocket Registry</strong> for an existing open WS connector: if present, return that; otherwise create a new one and register <code>(userId &rarr; wsConn, TTL)</code>. <em>(Also pull any unsent messages via <code>Msg Svc</code> and send delivered/read acks!)</em></li>
+                <li><code>user1</code> sends message: <strong><code>send(msg, user1, user2)</code></strong>.</li>
+                <li>Chat Service checks <strong>Redis Registry</strong> to see if <code>user2</code> is active or offline:
+                    <ul>
+                        <li><strong>If active:</strong> Add <code>user2</code>'s WebSocket server ID to the message and push to <code>user2</code>'s <strong>Redis Stream (channel)</strong>.</li>
+                        <li><strong>If offline:</strong> Push to offline <strong>Redis Stream (channel)</strong> &rarr; marked offline, persisted in <code>ChatDB</code>, and triggers push notification (FCM/APN).</li>
+                    </ul>
+                </li>
+                <li>Send <strong>single-tick</strong> notification back to <code>user1</code> (server received).</li>
+                <li>If <code>user2</code> is online, their Chat Server subscribes to that Redis Stream channel, consumes the message, and pushes it to <code>user2</code> over WebSocket.</li>
+                <li>On receiving, <code>user2</code> sends an <strong>acknowledgement event</strong> back to the Chat Server.</li>
+                <li>Chat Svc sends the <strong>delivery / read receipt</strong> event into <code>user1</code>'s <strong>Redis Stream (channel)</strong> (double tick &rarr; blue tick).</li>
+                <li><strong>Message Consumer Svc</strong> persists delivery/read receipt and message in <strong>Chat DB (Cassandra)</strong>.</li>
+                <li><strong>In case of Group Message:</strong> Chat Svc fetches all members from <strong>Group Svc</strong>, checks <strong>Redis Registry</strong> for all active online users (if online, repeat step 3&ndash;4; otherwise repeat offline flow).</li>
+                <li>Once an offline user comes back online later, they first <strong>pull all unread/unsent messages</strong> using <strong><code>Msg Svc</code></strong> (sorted by <code>timestamp</code>).</li>
+            </ol>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">10. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component</th>
+                    <th style="width:76%;">Role &amp; Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>WebSocket Gateway + LB</strong></td>
+                    <td>Dedicated full-duplex gateway (HTTP upgrade handshake); keeps sticky connections via Redis Registry.</td>
+                </tr>
+                <tr>
+                    <td><strong>Redis WS Registry</strong></td>
+                    <td>Maps <code>userId &rarr; wsConn</code> with <strong>~1 min TTL</strong> (saves 1B memory); expiry triggers <code>lastSeen</code> update via CDC.</td>
+                </tr>
+                <tr>
+                    <td><strong>Redis Stream</strong></td>
+                    <td>Lighter &amp; lower latency than Kafka (critical for <strong>&lt;300ms</strong>); channels per server + offline channel.</td>
+                </tr>
+                <tr>
+                    <td><strong>ChatDB (Cassandra)</strong></td>
+                    <td>Write-optimized for <strong>100B msg/day (100TB/day)</strong>; stores unsent/history + <code>deliveryStatus</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Media (S3 + CDN)</strong></td>
+                    <td>Upload via HTTP to S3 &rarr; send URL over WS &rarr; receivers fetch from regional CDN.</td>
+                </tr>
+                <tr>
+                    <td><strong>Group Svc (Postgres)</strong></td>
+                    <td><code>GroupDB</code> + <code>GroupMappingDB</code>; fan-out per member for individual delivery/read ticks.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>1 Billion users</strong> | <strong>100 msg/day</strong> = <strong>100B msg/day</strong><br>
+                &bull; Storage: <code>1KB &times; 100B</code> = <strong>100 TB/day</strong><br>
+                &bull; Max latency: <strong>&lt; 300 ms</strong><br>
+                &bull; Long polling timeout example: <strong>30s</strong> | WS Registry TTL: <strong>~1 min</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board Data Flow numbering has two <code>3.</code>s (<code>3. user1 send msg</code> and <code>3. if active...</code>).<br>
+                &bull; Captions: <code>1 TV per day</code> = <strong>100 TB/day</strong>, <code>SSC</code> = SSE, <code>GWT</code> = JWT, <code>radius/ready stream</code> = Redis Stream, <code>last scene</code> = last seen, <code>red</code> = read.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 8 &bull; Chat Application (WhatsApp / Messenger) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

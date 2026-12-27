@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 2: Design Ticket Booking System (BookMyShow / District)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture1.html">Prev: Design Tiny URL</a>
+            &nbsp;|&nbsp;
+            <span>HLD 2 &mdash; Ticket Booking System (BookMyShow)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture3.html">Next: E-Commerce (Amazon) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Ticket Booking Service (BookMyShow / Paytm / District)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 2 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture2.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Ticket Booking Service?</strong> It is an online platform that allows users to purchase tickets for <strong>movies, events, comedy shows, or concerts</strong> (e.g., BookMyShow, Paytm, District).</p>
+        <p class="small-note">Just like System Design 1, the interviewer gives an open-ended prompt (<em>&ldquo;Design a ticket booking application&rdquo;</em>) &mdash; it is <strong>your responsibility</strong> to discuss and gather all Functional &amp; Non-Functional requirements first.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:13px;">
+                    <li><strong>Search an event:</strong> User should be able to search a movie, concert, or event based on <strong>title/keyword, location, and date</strong>.</li>
+                    <li><strong>View event details:</strong> Once they pick an event, user should be able to view full details &mdash; <strong>seat layout, description, and metadata</strong> (who is performing, actors, etc.).</li>
+                    <li><strong>Book a ticket:</strong> User should be able to do a booking for that event.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:13px;">
+                    <li><strong>Scale:</strong> <strong>100M DAU</strong> (100 million daily active users) &mdash; huge traffic, drives our microservice &amp; DB decisions.</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <ul>
+                            <li><strong>Highly Available</strong> with respect to <strong>searching and viewing</strong> an event.</li>
+                            <li><strong>Highly Consistent</strong> with respect to <strong>booking</strong> a particular ticket.</li>
+                        </ul>
+                    </li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Why CAP Needs BOTH Availability &amp; Consistency Here!</div>
+            <ul>
+                <li>By CAP Theorem, in a distributed microservice system you cannot achieve both High Availability and Strong Consistency in the <em>same</em> operation &mdash; you must choose which part gets which.</li>
+                <li><strong>Search &amp; View &rarr; High Availability:</strong> When a user opens the app or searches for a movie, results must load fast and the app must always be up.</li>
+                <li><strong>Booking &rarr; High Consistency:</strong> No two users should ever be able to book the exact same seat for the same event! Explicitly writing this split down leaves a strong impression on the interviewer.</li>
+            </ul>
+        </div>
+
+        <h2 class="section">2. Identify Core Entities (Step 2)</h2>
+        <p>Based on our requirements, there are <strong>4 core entities</strong> (can evolve later during LLD):</p>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Event</code> (Movie/Concert)</span>
+            <span>3. <code>Venue</code> (Hall/Location)</span>
+            <span>4. <code>Ticket</code></span>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. API Designing (Step 3 &mdash; 1-to-1 with Requirements)</h2>
+        <ol>
+            <li><strong>Search Events (GET):</strong><br>
+                <code>GET: /v1/search?q={searchTerm}&amp;location={location}&amp;date={date} &rarr; List&lt;EventId&gt; :Pagination</code>
+                <ul>
+                    <li><code>q</code> = free-text search term; <code>location</code> = latitude/longitude; <code>date</code> = event date (ask interviewer if more filters are needed).</li>
+                    <li>Returns a <strong>list</strong> of matching <code>EventId</code>s (plus optional short metadata like title/thumbnail/short description) using <strong>Pagination</strong> because results can be huge.</li>
+                </ul>
+            </li>
+            <li><strong>View Event Details (GET):</strong><br>
+                <code>GET /v1/event/{eventId} &rarr; Event Details &amp; Location &amp; Seats[]</code>
+                <ul>
+                    <li>Returns title, directors/actors, description, venue location, and available <strong><code>Seats[]</code></strong> (renamed from <code>tickets</code> for clarity).</li>
+                </ul>
+            </li>
+            <li><strong>Book Tickets (POST &mdash; Two-Step Process!):</strong>
+                <div class="two-col" style="margin-top:4px;">
+                    <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:17px;">
+                        <strong style="color:#8c1c1c;">Step 3a &mdash; Reserve Seats:</strong><br>
+                        <strong>POST:</strong> <code>/v1/booking/reserve</code><br>
+                        {<br>
+                        &nbsp;&nbsp;<code>List&lt;Seat&gt; seats;</code><br>
+                        }<br>
+                        <span style="font-family:'Kalam', cursive; color:#4a5f7a; font-size:12px;">Returns <code>bookingId</code>. Pass <code>userId</code> in the <strong>request header</strong> (not body) for security!</span>
+                    </div>
+                    <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:17px;">
+                        <strong style="color:#8c1c1c;">Step 3b &mdash; Confirm Payment:</strong><br>
+                        <strong>POST:</strong> <code>/v1/booking/confirm</code><br>
+                        {<br>
+                        &nbsp;&nbsp;<code>bookingId, paymentDetails</code><br>
+                        }<br>
+                        <span style="font-family:'Kalam', cursive; color:#4a5f7a; font-size:12px;">Uses <code>bookingId</code> from Step 3a + payment info to allocate seats.</span>
+                    </div>
+                </div>
+            </li>
+        </ol>
+
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <p>At <strong>100M DAU</strong>, a monolith cannot scale vertically &rarr; we use <strong>Microservices</strong> (horizontal scaling) behind an <strong>API Gateway</strong> (handles <strong>authentication, rate limiting, and routing</strong>). Instead of one overloaded Booking Service, we split it into 3 services for <strong>Separation of Concerns</strong>:</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 205" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arrB" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients -->
+                <rect x="20" y="34" width="60" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="20" y="76" width="60" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="20" y="118" width="60" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="50" y="172" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients</text>
+
+                <line x1="80" y1="50" x2="128" y2="76" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="80" y1="92" x2="128" y2="92" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="80" y1="134" x2="128" y2="108" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+
+                <!-- API Gateway -->
+                <rect x="132" y="22" width="114" height="148" rx="10" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="189" y="54" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="142" y="76" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">- authentication</text>
+                <text x="142" y="92" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">- rate limiting</text>
+                <text x="142" y="108" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">- routing</text>
+
+                <!-- Arrows to 3 services -->
+                <line x1="246" y1="68" x2="318" y2="38" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="246" y1="96" x2="318" y2="96" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="246" y1="124" x2="318" y2="156" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+
+                <!-- 3 Services -->
+                <rect x="322" y="18" width="146" height="40" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="395" y="43" font-family="Kalam, cursive" font-size="13.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search</text>
+
+                <rect x="322" y="76" width="146" height="40" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="395" y="101" font-family="Kalam, cursive" font-size="13.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Event Service</text>
+
+                <rect x="322" y="136" width="146" height="40" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="395" y="161" font-family="Kalam, cursive" font-size="13.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking</text>
+
+                <!-- Arrows to Database -->
+                <line x1="468" y1="38" x2="564" y2="82" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="468" y1="96" x2="562" y2="96" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+                <line x1="468" y1="156" x2="564" y2="110" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrB)"/>
+
+                <!-- Database -->
+                <circle cx="614" cy="96" r="46" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="614" y="101" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Database</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Low-Level Design (LLD) &mdash; Database Choices &amp; Search</h2>
+        <p>In LLD, we open up the Database &amp; Services. We persist <strong>two very different types of data</strong>:</p>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">1. Booking &amp; Payment Data &rarr; MySQL / PostgreSQL</strong>
+                <p style="font-size:12.5px; margin:4px 0 0 0;">Payment history, booking info, and seat allocation require <strong>strict consistency</strong> (no two users can book the same seat). Whenever you need consistency, blindly go for <strong>MySQL or PostgreSQL</strong>.</p>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">2. Event / Movie Metadata &rarr; Cassandra (NoSQL)</strong>
+                <p style="font-size:12.5px; margin:4px 0 0 0;">Huge volume of movie/event metadata needs <strong>High Availability</strong> (per CAP). <strong>Cassandra</strong> gives high availability and is <strong>write-optimized</strong> (fast seat count updates).</p>
+            </div>
+        </div>
+
+        <h3 class="subsection">Whiteboard Schemas Stored in Cassandra</h3>
+        <div class="two-col">
+            <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:17px;">
+                <strong style="color:#2f6b3a;">Event</strong><br>
+                - <code>id</code><br>
+                - <code>venue</code><br>
+                - <code>artistId</code><br>
+                - <code>name</code><br>
+                - <code>description</code><br>
+                - <code>Seat[]</code>
+            </div>
+            <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:17px;">
+                <strong style="color:#2f6b3a;">Movie</strong><br>
+                - <code>id</code><br>
+                - <code>title</code><br>
+                - <code>Actors[]</code><br>
+                - <code>Seat[]</code>
+            </div>
+        </div>
+
+        <h3 class="subsection">Why Search Needs Elasticsearch + CDC (Change Data Capture)</h3>
+        <ul>
+            <li><strong>Why not search directly in Cassandra?</strong> Cassandra is <strong>write-heavy / write-optimized</strong>, NOT read/search-optimized. Scanning millions of records in Cassandra is too slow.</li>
+            <li><strong>Why not put all events in MySQL/Postgres?</strong> Users can search by <strong>title, location, date, or any combination</strong>. Multiple indexes/partitioning in Postgres/MySQL is not optimized for flexible multi-field free-text search.</li>
+            <li><strong>Solution:</strong> Whenever an interviewer asks for optimized search, blindly use <strong>Elasticsearch</strong>!</li>
+            <li><strong>How does data reach Elasticsearch in real time? &rarr; CDC (Change Data Capture):</strong>
+                <ol>
+                    <li>Suppose a movie has <strong>20 seats</strong> left. User 1 books 1 seat &rarr; Booking service saves booking/payment in <strong>MySQL/Postgres</strong> and updates <code>Seat[]</code> in <strong>Cassandra</strong> (now <strong>19 seats</strong> left &mdash; fast because Cassandra is write-optimized!).</li>
+                    <li>A <strong>CDC pipeline</strong> captures this change from Cassandra and pushes it to Elasticsearch in near real time.</li>
+                    <li>Next user searching the movie immediately sees <strong>19 seats</strong> vacant (not 20)!</li>
+                </ol>
+            </li>
+        </ul>
+        <div class="callout green">
+            <div class="callout-title">How CDC Works Internally (Keep Abstract in 45-Min Interview!)</div>
+            <p><strong>Cassandra DB</strong> &rarr; <strong>Debezium</strong> (captures row changes) &rarr; <strong>Kafka</strong> (streaming service) &rarr; <strong>Ingestion Job</strong> &rarr; <strong>Elasticsearch</strong>. In an interview, just draw <code>CDC (Change Data Capture)</code> between Cassandra and Elasticsearch unless asked to deep-dive.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD &mdash; Booking Service &amp; Concurrency (Spider-Man <code>L12, L13</code>)</h2>
+        <p><strong>The Concurrency Scenario:</strong> Two users (<code>user1</code> and <code>user2</code>) both try to book seats <strong><code>L12, L13</code></strong> for <strong>SpiderMan</strong> at the exact same time. Suppose <code>user2</code>'s request arrives first. Remember, booking is a <strong>two-step process</strong> (Reserve &rarr; Payment Gateway &rarr; Confirm), so there is a <strong>5&ndash;10 minute gap</strong> while <code>user2</code> pays!</p>
+
+        <h3 class="subsection">Approach A (Bad): Store <code>reserved</code> Status in Cassandra + 1-Min Cron Job</h3>
+        <ul>
+            <li>When <code>user2</code> clicks book, mark <code>L12, L13</code> as <code>reserved</code> in Cassandra for 10 min (shown as grey to <code>user1</code>).</li>
+            <li>If <code>user2</code> pays &rarr; mark <code>booked/occupied</code>. If <code>user2</code> abandons payment &rarr; seats stay <code>reserved</code> forever!</li>
+            <li>To fix that, you'd need a <strong>Cron job running every 1 minute</strong> scanning all seats in Cassandra to release expired 10-min reservations. <strong>Why it's bad:</strong> Complex, heavy DB parsing every minute, not real-time, not consistent, not reliable.</li>
+        </ul>
+
+        <h3 class="subsection">Approach B (Optimal): Redis Cluster with 10-Minute TTL</h3>
+        <p>Drop the Cron job completely and introduce a <strong>Redis Cluster</strong> in front of the Booking Service:</p>
+        <ol>
+            <li><code>user2</code> requests <code>L12, L13</code> &rarr; Booking Service checks <strong>Redis</strong>. Not present &rArr; no one else is booking them!</li>
+            <li>Store <code>(SpiderMan, L12, L13)</code> in <strong>Redis with a TTL of 10 minutes</strong>, and redirect <code>user2</code> to the <strong>Payment Gateway</strong>.</li>
+            <li>If <code>user1</code> tries to book <code>L12, L13</code> right now, Redis already has them &rarr; blocked!</li>
+            <li><strong>Case 1 &mdash; Payment Succeeds:</strong> Booking Service removes the lock from Redis, saves payment/order in <strong>MySQL/Postgres</strong>, and updates seat status in <strong>Cassandra</strong> &rarr; <strong>CDC</strong> updates Elasticsearch!</li>
+            <li><strong>Case 2 &mdash; Payment Fails / User Leaves:</strong> After <strong>10 minutes</strong>, Redis <strong>automatically deletes</strong> the entry (via TTL). No Cron job needed! Now <code>user1</code> can book those seats.</li>
+        </ol>
+
+        <div class="callout">
+            <div class="callout-title">Added Explanation (Preventing Race Condition in Redis Check-and-Set)</div>
+            <p>In the transcript, the teacher describes checking Redis first and then storing the key. In real-world concurrent systems, if <code>user1</code> and <code>user2</code> check Redis at the exact same microsecond, both could see it empty! To prevent this, use Redis's atomic <strong><code>SET key value NX EX 600</code></strong> (Set-if-Not-Exists with 600s TTL) so only one user can acquire the lock.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">7. Whiteboard Diagram #2: Complete Low-Level Architecture</h2>
+        <p>Notice the annotation <strong><code>Read &gt;&gt; write</code></strong> at the top right: far more users search and view events than actually book tickets, so we scale <strong>Search</strong> and <strong>Event Service</strong> pods much more than <strong>Booking</strong> pods.</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arrL" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <text x="640" y="16" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="end">Read &gt;&gt; write</text>
+
+                <!-- Clients -->
+                <rect x="14" y="95" width="56" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="14" y="130" width="56" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="14" y="165" width="56" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="42" y="212" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients</text>
+
+                <text x="12" y="254" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c">SpiderMan: L12,L13</text>
+                <text x="26" y="274" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">user1  user2</text>
+
+                <line x1="70" y1="109" x2="104" y2="128" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <line x1="70" y1="144" x2="104" y2="144" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <line x1="70" y1="179" x2="104" y2="160" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+
+                <!-- API Gateway -->
+                <rect x="108" y="82" width="96" height="128" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="156" y="110" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="115" y="130" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- authentication</text>
+                <text x="115" y="144" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- rate limiting</text>
+                <text x="115" y="158" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- routing</text>
+
+                <!-- Arrows from API Gateway -->
+                <line x1="204" y1="116" x2="262" y2="54" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <line x1="204" y1="146" x2="262" y2="140" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <line x1="204" y1="174" x2="262" y2="214" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <!-- Kafka Waiting Queue -->
+                <line x1="204" y1="194" x2="226" y2="246" stroke="#8c1c1c" stroke-width="1.4" marker-end="url(#arrL)"/>
+                <rect x="218" y="250" width="60" height="24" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="248" y="266" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+                <line x1="278" y1="252" x2="296" y2="234" stroke="#8c1c1c" stroke-width="1.4" marker-end="url(#arrL)"/>
+
+                <!-- Stacked Search -->
+                <rect x="276" y="24" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="271" y="30" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="266" y="36" width="112" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="322" y="56" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search</text>
+
+                <!-- Stacked Event Service -->
+                <rect x="276" y="114" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="271" y="120" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="266" y="126" width="112" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="322" y="146" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Event Service</text>
+
+                <!-- Stacked Booking -->
+                <rect x="276" y="190" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="271" y="196" width="112" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="266" y="202" width="112" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="322" y="222" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking</text>
+
+                <!-- Payment Gateway -->
+                <line x1="322" y1="234" x2="322" y2="282" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <rect x="246" y="286" width="152" height="32" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="322" y="307" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <!-- Elastic Search -->
+                <line x1="378" y1="50" x2="452" y2="50" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <ellipse cx="508" cy="50" rx="50" ry="24" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="508" y="54" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic Search</text>
+
+                <!-- CDC Arrow -->
+                <line x1="508" y1="112" x2="508" y2="78" stroke="#8c1c1c" stroke-width="1.6" marker-end="url(#arrL)"/>
+                <text x="520" y="99" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c">CDC (Change Data Capture)</text>
+
+                <!-- Cassandra -->
+                <line x1="378" y1="142" x2="452" y2="142" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <line x1="378" y1="208" x2="456" y2="156" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <ellipse cx="508" cy="142" rx="50" ry="26" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="508" y="147" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Cassandra</text>
+
+                <!-- Schemas on right of Cassandra -->
+                <text x="572" y="130" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">Event</text>
+                <text x="572" y="142" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- id, venue</text>
+                <text x="572" y="153" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- artistId, name</text>
+                <text x="572" y="164" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- desc, Seat[]</text>
+
+                <text x="646" y="130" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">Movie</text>
+                <text x="646" y="142" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- id, title</text>
+                <text x="646" y="153" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- Actors[]</text>
+                <text x="646" y="164" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- Seat[]</text>
+
+                <!-- MySQL/Postgres -->
+                <line x1="378" y1="220" x2="452" y2="220" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <ellipse cx="508" cy="220" rx="50" ry="26" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="508" y="216" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MySql/</text>
+                <text x="508" y="231" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Postgres</text>
+
+                <!-- Redis -->
+                <line x1="378" y1="232" x2="456" y2="282" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arrL)"/>
+                <ellipse cx="508" cy="292" rx="46" ry="24" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="508" y="297" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">8. Follow-Up Question: Handling Sudden Traffic Peaks!</h2>
+        <div class="callout">
+            <div class="callout-title">Interviewer Follow-Up (After You Finish in ~40 Minutes)</div>
+            <p><strong>Question:</strong> &ldquo;Suppose BookMyShow is hosting tickets for a huge international concert like <strong>Coldplay</strong>. How will your system handle that massive sudden traffic spike?&rdquo;</p>
+        </div>
+        <ul>
+            <li><strong>Real-Life Inspiration:</strong> Remember when booking Coldplay tickets, you are placed in a <strong>waiting queue</strong>, and only when your turn arrives do you proceed to pay and confirm!</li>
+            <li><strong>Architecture Solution &mdash; Add Kafka as a Waiting Queue:</strong>
+                <ul>
+                    <li>Instead of millions of users hitting the <strong>Booking Service</strong> directly and crashing it, route spike traffic from the <strong>API Gateway &rarr; Kafka (Waiting Queue) &rarr; Booking Service</strong>.</li>
+                    <li>Users sit safely buffered in Kafka, and as each user's turn comes, the Booking Service processes their reservation and payment cleanly!</li>
+                </ul>
+            </li>
+        </ul>
+
+        <h2 class="section">9. Final Requirement Verification Checklist</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:36%;">Requirement</th>
+                    <th style="width:64%;">How Our Design Satisfies It</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Search (title, location, date)</strong></td>
+                    <td><code>Search Service</code> &rarr; <strong>Elasticsearch</strong> (optimized multi-attribute &amp; text search) with Pagination.</td>
+                </tr>
+                <tr>
+                    <td><strong>View Event Details &amp; Seats</strong></td>
+                    <td><code>Event Service</code> &rarr; <strong>Cassandra</strong> (high availability) + near real-time seat updates via <strong>CDC</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Book Seat (No Double-Booking)</strong></td>
+                    <td><code>Booking Service</code> &rarr; <strong>Redis (10-min TTL)</strong> lock &rarr; <strong>Payment Gateway</strong> &rarr; <strong>MySQL/Postgres</strong> + <strong>Cassandra</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Scale: 100M DAU (<code>Read &gt;&gt; write</code>)</strong></td>
+                    <td>Microservices behind <strong>API Gateway</strong>; scale <strong>Search &amp; Event</strong> pods much higher than <strong>Booking</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>CAP Theorem Split</strong></td>
+                    <td><strong>High Availability</strong> (Cassandra + Elasticsearch) for Search/View; <strong>High Consistency</strong> (Redis + MySQL/Postgres) for Booking.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">10. Quick Revision Cheat Sheet &amp; Trade-Offs</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:22%;">Component / Tool</th>
+                    <th style="width:38%;">Role in This Architecture</th>
+                    <th style="width:40%;">Why Chosen (Trade-off)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>API Gateway</strong></td>
+                    <td>Authentication, rate limiting, routing.</td>
+                    <td>Single entry point; protects downstream microservices.</td>
+                </tr>
+                <tr>
+                    <td><strong>Elasticsearch</strong></td>
+                    <td>Search by title, location, date.</td>
+                    <td>Optimized for free-text &amp; multi-filter search (Postgres/Cassandra aren't).</td>
+                </tr>
+                <tr>
+                    <td><strong>Cassandra</strong></td>
+                    <td>Store Event/Movie metadata &amp; <code>Seat[]</code>.</td>
+                    <td>High Availability (CAP) + write-optimized for frequent seat updates.</td>
+                </tr>
+                <tr>
+                    <td><strong>CDC (Debezium + Kafka)</strong></td>
+                    <td>Sync Cassandra changes &rarr; Elasticsearch.</td>
+                    <td>Near real-time seat count updates (e.g., 20 &rarr; 19) without slowing writes.</td>
+                </tr>
+                <tr>
+                    <td><strong>MySQL / PostgreSQL</strong></td>
+                    <td>Store bookings &amp; payment history.</td>
+                    <td>Strict ACID consistency for financial &amp; booking records.</td>
+                </tr>
+                <tr>
+                    <td><strong>Redis (10-min TTL)</strong></td>
+                    <td>Temporary seat lock during payment.</td>
+                    <td>Auto-expires abandoned bookings in 10 min (beats 1-min Cron job!).</td>
+                </tr>
+                <tr>
+                    <td><strong>Kafka (Waiting Queue)</strong></td>
+                    <td>Buffer massive spikes (Coldplay).</td>
+                    <td>Prevents Booking Service crash during flash sales.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>100M DAU</strong> | Traffic: <strong><code>Read &gt;&gt; write</code></strong><br>
+                &bull; Seat reservation lock window / Redis TTL: <strong>5&ndash;10 minutes</strong><br>
+                &bull; Example: SpiderMan seats <code>L12, L13</code> (<code>user2</code> vs <code>user1</code>)<br>
+                &bull; Real-time CDC example: <strong>20 seats &rarr; 19 seats</strong><br>
+                &bull; Finish core design in <strong>~40 min</strong> &rarr; leaves time for Coldplay spike follow-up
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Transcript Corrections &amp; Added Notes:</strong><br>
+                &bull; Captions: <code>PTM</code>=Paytm, <code>gate API</code>=GET API, <code>seeds</code>=seats, <code>cassender</code>=Cassandra, <code>Debzm</code>=Debezium, <code>chron job</code>=Cron job, <code>radius</code>=Redis, <code>coplay/cold plane</code>=Coldplay<br>
+                &bull; <strong>Added explanation:</strong> Use atomic Redis <code>SET NX EX 600</code> to avoid check-then-set race conditions; pass <code>userId</code> in request <strong>header</strong>, not body.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 2 &bull; Ticket Booking System (BookMyShow) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

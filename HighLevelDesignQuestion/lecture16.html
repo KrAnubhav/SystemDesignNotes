@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 16: Distributed Logging System (Splunk / OpenObserve)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture15.html">Prev: Notifications System</a>
+            &nbsp;|&nbsp;
+            <span>HLD 16 &mdash; Distributed Logging System (Splunk / OpenObserve)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture17.html">Next: Payment Gateway &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Distributed Logging Platform (Splunk / OpenObserve / Logstash)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 16 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture16.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Distributed Logging Platform?</strong> An online distributed platform for collecting, processing, storing, and monitoring logs from multiple microservices in one place (e.g., <strong>Splunk</strong>, <strong>OpenObserve</strong>, <strong>Logstash</strong>).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (4)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Multi-source Ingestion:</strong> System should ingest logs from multiple sources (microservices deployed anywhere globally).</li>
+                    <li><strong>Real-time + Batch Ingestion:</strong> Support both near real-time streaming AND offline/batch log ingestion (offline devices buffer logs in local memory and upload via scheduled batch job once connected to the internet).</li>
+                    <li><strong>Validate, Parse &amp; Normalize:</strong> Microservices log in arbitrary formats without a fixed template. Validate (malicious/incomplete), parse, and normalize logs into a standard structure for dashboard rendering.</li>
+                    <li><strong>Near Real-Time Dashboard:</strong> Users/developers can view and search logs in the UI dashboard in almost near real time.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements (4)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <strong>Millions of events per hour</strong>.</li>
+                    <li><strong>Latency:</strong> <strong>Low latency processing (near-real time)</strong> so developers/support engineers can quickly debug incidents.</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong> (System should always be available for log ingestion).</li>
+                    <li><strong>Reliability:</strong> <strong>No data loss</strong>. <em>(Plus define a retention TTL like 30 or 45 days in hot/warm DBs so storage doesn't grow infinitely.)</em></li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; How Log Agents Work</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (3)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.8px; line-height:17px;">
+                    <li><strong>LogEvent:</strong> The actual log record submitted to our platform.</li>
+                    <li><strong>IngestionJob:</strong> Batch job running for offline clients.</li>
+                    <li><strong>Source / Agent:</strong> The client-side forwarder shipping logs.</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Beneath the System: How Logs Leave a Microservice</strong>
+                <p style="font-size:11.2px; line-height:15.5px; margin-top:4px;">Microservices don't call Splunk directly. Instead:<br>
+                <code>Microservice (Log4j)</code> &rarr; writes to standard I/O streams (<code>stdout</code> for info/debug, <code>stderr</code> for errors) &rarr; <code>Kubernetes (kubectl/node)</code> captures them into a node log file (e.g., <code>raw.logs</code>) &rarr; <strong>Agent</strong> (e.g., <code>FluentBit</code>) tails <code>raw.logs</code> and ships logs to our backend in near real time.</p>
+            </div>
+        </div>
+
+        <h2 class="section">3. API Designing</h2>
+        <div class="two-col">
+            <div class="box" style="font-family:monospace; font-size:10.2px; line-height:14.5px;">
+                <strong style="font-family:sans-serif; color:#1e3a8a;">Agent Ingestion (Splunk Universal Forwarder / FluentBit):</strong>
+                <br><code>POST /agents/register</code> <em>(once per org)</em>
+                <br><code>PUT /agents/{agentId}</code>
+                <br><code>GET /agents/{agentId}/config</code>
+                <br><code>POST /agents/{agentId}/heartbeat</code>
+                <br><code>POST /agents/{agentId}/logs</code>
+                <br><br><strong style="font-family:sans-serif; color:#1e3a8a;">API Based Ingestion (Microservices):</strong>
+                <br><code>POST /logs/ingest</code>
+                <br><code>POST /logs/batch</code>
+                <br><code>GET /logs/status/{requestId}</code>
+            </div>
+            <div class="box" style="font-family:monospace; font-size:10.2px; line-height:14.5px;">
+                <strong style="font-family:sans-serif; color:#065f46;">File Ingestion (Offline / Legacy):</strong>
+                <br><code>POST /files/upload</code>
+                <br><code>GET /files/{fileId}/status</code>
+                <br><br><strong style="font-family:sans-serif; color:#065f46;">Search (Dashboard):</strong>
+                <br><code>POST /logs/search :Pagination:</code> <em>(Full-text search + regex + filters + time-range)</em>
+                <br><code>GET /logs/{logId}</code>
+                <br><code>GET /logs/tail</code> <em>(live tail &mdash; frontend polls every ~5s)</em>
+                <br><code>WS /logs/tail/ws</code> <em>(WebSocket full-duplex real-time tail)</em>
+            </div>
+        </div>
+        <div class="callout">
+            <strong>Interview Tip (Transcript):</strong> In a 45&ndash;50 min interview, don't waste time writing all 14 endpoints unless the interviewer specifically asks &mdash; jump straight from Core Entities to HLD!
+        </div>
+
+        <h2 class="section">4. High Level Designing (HLD)</h2>
+        <div class="tree-wrap" style="padding:8px;">
+            <svg width="700" height="190" viewBox="0 0 700 190" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr16" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                        <polygon points="0 0, 8 3, 0 6" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <!-- Clients -->
+                <rect x="20" y="16" width="66" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="42" width="66" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="68" width="66" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="94" width="66" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="120" width="66" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="53" y="160" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">Clients</text>
+
+                <line x1="86" y1="26" x2="146" y2="66" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16)"/>
+                <line x1="86" y1="52" x2="146" y2="74" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16)"/>
+                <line x1="86" y1="78" x2="146" y2="82" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16)"/>
+                <line x1="86" y1="104" x2="146" y2="90" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16)"/>
+                <line x1="86" y1="130" x2="146" y2="98" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16)"/>
+
+                <!-- LB & API GW -->
+                <rect x="149" y="24" width="144" height="118" rx="11" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.7"/>
+                <text x="221" y="78" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="221" y="95" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <!-- Services -->
+                <rect x="358" y="14" width="140" height="36" rx="8" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="428" y="36" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">Client onBoarding Svc</text>
+
+                <rect x="358" y="70" width="140" height="36" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="428" y="92" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">Ingestion Svc</text>
+
+                <rect x="358" y="128" width="140" height="36" rx="8" fill="#ecfdf5" stroke="#065f46" stroke-width="1.5"/>
+                <text x="428" y="150" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">Search Svc</text>
+
+                <line x1="293" y1="62" x2="355" y2="35" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+                <line x1="293" y1="84" x2="355" y2="88" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+                <line x1="293" y1="108" x2="355" y2="144" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+
+                <!-- DBs -->
+                <ellipse cx="602" cy="32" rx="56" ry="22" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.6"/>
+                <text x="602" y="36" text-anchor="middle" font-size="12" font-weight="bold" fill="#0369a1">Client DB</text>
+
+                <ellipse cx="602" cy="116" rx="58" ry="28" fill="#fff7ed" stroke="#9a3412" stroke-width="1.6"/>
+                <text x="602" y="120" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#9a3412">Log DB</text>
+
+                <line x1="498" y1="32" x2="543" y2="32" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+                <line x1="498" y1="88" x2="552" y2="105" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+                <line x1="498" y1="146" x2="552" y2="128" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr16)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 16: Distributed Logging</div>
+        <div class="page-number">Page 1 of 3</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Designing (LLD) &mdash; Full Architecture Diagram</h2>
+        <div class="tree-wrap" style="padding:6px;">
+            <svg width="705" height="395" viewBox="0 0 705 395" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr16d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- Left labels -->
+                <text x="5" y="148" font-size="9" font-weight="bold" fill="#1e3a8a">Agent Forwarder</text>
+                <text x="5" y="160" font-size="8.5" fill="#334155">(FluentBit/OTEL/</text>
+                <text x="5" y="172" font-size="8.5" fill="#334155">Our custom agent)</text>
+
+                <text x="5" y="218" font-size="9" font-weight="bold" fill="#9a3412">FileUpload/Batch</text>
+                <text x="5" y="230" font-size="8.5" fill="#334155">(Offline Ingest)</text>
+
+                <!-- Clients -->
+                <rect x="86" y="132" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="86" y="153" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="86" y="174" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="86" y="195" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="86" y="216" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="105" y="248" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Clients</text>
+
+                <line x1="124" y1="140" x2="146" y2="162" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="124" y1="161" x2="146" y2="172" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="124" y1="182" x2="146" y2="182" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="124" y1="203" x2="146" y2="192" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="124" y1="224" x2="146" y2="202" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <!-- LB & API GW -->
+                <rect x="149" y="114" width="90" height="136" rx="9" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="194" y="136" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="194" y="149" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+                <text x="194" y="170" text-anchor="middle" font-size="8.2" fill="#334155">-Authentication</text>
+                <text x="194" y="181" text-anchor="middle" font-size="8.2" fill="#334155">&amp; Authorisation</text>
+                <text x="194" y="192" text-anchor="middle" font-size="8.2" fill="#334155">-Rate Limiting</text>
+                <text x="194" y="203" text-anchor="middle" font-size="8.2" fill="#334155">-Routing</text>
+                <text x="194" y="214" text-anchor="middle" font-size="8.2" fill="#334155">-RR</text>
+
+                <!-- Client Onboarding Svc -->
+                <text x="314" y="66" text-anchor="middle" font-size="9" font-family="monospace" fill="#1e293b">-response: ClientId+tokenId</text>
+                <rect x="262" y="74" width="108" height="30" rx="7" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.4"/>
+                <text x="316" y="93" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">Client onBoarding Svc</text>
+
+                <!-- File Ingestion Svc & Agent Based Svc -->
+                <rect x="268" y="138" width="102" height="28" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="319" y="156" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">File Ingestion Svc</text>
+
+                <rect x="268" y="186" width="102" height="28" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="319" y="204" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Agent Based Svc</text>
+
+                <!-- Search Svc -->
+                <rect x="262" y="256" width="90" height="28" rx="6" fill="#ecfdf5" stroke="#065f46" stroke-width="1.4"/>
+                <text x="307" y="274" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">Search Svc</text>
+
+                <!-- GW Arrows -->
+                <line x1="239" y1="138" x2="262" y2="95" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16d)"/>
+                <line x1="239" y1="164" x2="265" y2="154" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16d)"/>
+                <line x1="239" y1="186" x2="265" y2="198" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16d)"/>
+                <line x1="239" y1="224" x2="262" y2="265" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16d)"/>
+
+                <!-- Client DB -->
+                <ellipse cx="430" cy="64" rx="36" ry="20" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+                <text x="430" y="68" text-anchor="middle" font-size="10" font-weight="bold" fill="#0369a1">Client DB</text>
+                <line x1="370" y1="84" x2="396" y2="71" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <!-- Notification Svc -->
+                <rect x="536" y="48" width="92" height="28" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.4"/>
+                <text x="582" y="66" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#991b1b">Notification Svc</text>
+                <text x="582" y="24" text-anchor="middle" font-size="9.5" font-family="monospace" fill="#1e293b">xmatter/email/sms/pager</text>
+                <line x1="582" y1="48" x2="582" y2="30" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr16d)"/>
+                <line x1="536" y1="62" x2="469" y2="62" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <!-- AlertPref DB & Alert Svc -->
+                <ellipse cx="412" cy="116" rx="28" ry="15" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.2"/>
+                <text x="412" y="115" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">AlertPref</text>
+                <text x="412" y="124" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">Db</text>
+
+                <rect x="462" y="102" width="60" height="26" rx="5" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.3"/>
+                <text x="492" y="119" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#6b21a8">Alert Svc</text>
+
+                <line x1="462" y1="115" x2="442" y2="115" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="498" y1="102" x2="546" y2="77" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <!-- Kafka -->
+                <rect x="396" y="158" width="64" height="32" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="428" y="178" text-anchor="middle" font-size="11" font-weight="bold" fill="#92400e">Kafka</text>
+                <text x="428" y="202" text-anchor="middle" font-size="8" font-family="monospace" fill="#334155">topic: raw_logs,</text>
+                <text x="428" y="211" text-anchor="middle" font-size="8" font-family="monospace" fill="#334155">alert_topic</text>
+
+                <line x1="370" y1="154" x2="394" y2="168" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="370" y1="198" x2="394" y2="180" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="484" y1="128" x2="452" y2="157" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <!-- Apache Flink (Diamond) -->
+                <polygon points="520,148 552,174 520,200 488,174" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.5"/>
+                <text x="520" y="171" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#6b21a8">Apache</text>
+                <text x="520" y="182" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#6b21a8">Flink</text>
+                <line x1="460" y1="170" x2="486" y2="170" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="488" y1="178" x2="462" y2="178" stroke="#6b21a8" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <text x="572" y="128" font-size="8.2" fill="#1e293b">1. validation</text>
+                <text x="572" y="138" font-size="8.2" fill="#1e293b">2. parse &amp; normalize</text>
+                <text x="572" y="148" font-size="8.2" fill="#1e293b">3. enrich</text>
+                <text x="572" y="158" font-size="8.2" fill="#1e293b">4. deduplicate</text>
+
+                <!-- Elastic Search -->
+                <rect x="382" y="256" width="84" height="28" rx="6" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.4"/>
+                <text x="424" y="274" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#854d0e">Elastic Search</text>
+                <text x="424" y="297" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#854d0e">- 14days (recent)</text>
+
+                <!-- Log DB (CassandraDB) -->
+                <ellipse cx="582" cy="264" rx="44" ry="22" fill="#fff7ed" stroke="#9a3412" stroke-width="1.5"/>
+                <text x="582" y="268" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#9a3412">Log DB</text>
+                <text x="612" y="236" text-anchor="middle" font-size="9" font-weight="bold" fill="#9a3412">CassandraDB</text>
+
+                <!-- S3 -->
+                <ellipse cx="496" cy="340" rx="28" ry="18" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+                <text x="496" y="344" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0369a1">S3</text>
+                <text x="496" y="370" text-anchor="middle" font-size="8" fill="#0369a1">(Cold storage - store all</text>
+                <text x="496" y="380" text-anchor="middle" font-size="8" fill="#0369a1">data even after 45days)</text>
+
+                <!-- Cron Svc -->
+                <rect x="634" y="288" width="64" height="26" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.3"/>
+                <text x="666" y="305" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#991b1b">Cron Svc</text>
+                <text x="642" y="328" text-anchor="middle" font-size="8" font-weight="bold" fill="#991b1b">&lt;delete older</text>
+                <text x="642" y="338" text-anchor="middle" font-size="8" font-weight="bold" fill="#991b1b">days &gt;45 days)</text>
+
+                <!-- Flink outputs & Search/Cron arrows -->
+                <line x1="504" y1="190" x2="438" y2="254" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="534" y1="192" x2="572" y2="241" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="516" y1="198" x2="498" y2="320" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+
+                <line x1="352" y1="270" x2="379" y2="270" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <path d="M 352 280 Q 460 328 548 282" fill="none" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+                <line x1="634" y1="295" x2="612" y2="280" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr16d)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Database Schemas (Postgres &amp; CassandraDB)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:10.8px; line-height:14.2px;">
+                <strong>1. <code>ClientDB (Postgres)</code>:</strong>
+                <br><code>clientId</code>, <code>clientName</code>, <code>token</code>, <code>tokenTTL</code> (expires so stolen tokens aren't valid forever; renew flow regenerates token), <code>env</code> (<code>dev/staging/QA/prod</code>), <code>pref</code> (alerting channel), <code>..metadata</code>.
+                <br><br><strong>2. <code>logs_by_level (CassandraDB)</code>:</strong>
+                <br><code>log_level</code>, <code>log_date</code>, <code>timestamp</code>, <code>log_id</code>, <code>service_name</code>, <code>message</code>. <em>(Fast error/warn queries!)</em>
+            </div>
+            <div class="box" style="font-size:10.8px; line-height:14.2px;">
+                <strong>3. <code>logs_by_service (CassandraDB)</code>:</strong>
+                <br><code>service_name</code>, <code>log_date (partition)</code>, <code>timestamp (clustering-DSC)</code>, <code>log_id</code>, <code>log_level</code>, <code>host</code>, <code>env</code>, <code>message</code>, <code>namespace</code>, <code>pod_name</code>, <code>trace_id</code>.
+                <br><br><strong>4. <code>logs_by_traceId (CassandraDB)</code>:</strong>
+                <br><code>trace_id</code>, <code>timestamp (clustering)</code>, <code>log_id</code>, <code>service_name</code>, <code>log_level</code>, <code>message</code>.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 16: Distributed Logging</div>
+        <div class="page-number">Page 2 of 3</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Details, Retention Tiers &amp; Alerting Follow-up</h2>
+
+        <h3 class="subsection">A. Client Onboarding &amp; Ingestion Split</h3>
+        <ul style="margin-top:4px; padding-left:18px; font-size:11.6px; line-height:16px;">
+            <li><strong>Organization-Level Onboarding:</strong> An org (e.g., Amazon) registers <strong>once</strong> via <code>Client onBoarding Svc</code> and gets <code>ClientId + tokenId</code>. All of Amazon's hundreds of microservices reuse that token to authenticate at <code>LB &amp; API Gateway</code>.</li>
+            <li><strong>Split Ingestion + Kafka Buffer:</strong> Splitting <code>Ingestion Svc</code> into <code>File Ingestion Svc</code> (offline/batch) and <code>Agent Based Svc</code> (real-time) prevents a single bottleneck. Both dump raw logs into <code>Kafka (topic: raw_logs)</code> so <code>Log DB</code> isn't overwhelmed by millions of events/hour.</li>
+            <li><strong>Why Apache Flink?</strong> Instead of chaining separate microservices for validation, parsing, enrichment, and deduplication across multiple Kafka topics, a single <strong>Apache Flink</strong> stream processor handles all 4 steps and fans out to storage + alerts.</li>
+        </ul>
+
+        <h3 class="subsection">B. 3-Tier Storage Strategy (Cost vs Search Speed)</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Tier / Store</th>
+                    <th>Retention</th>
+                    <th>Purpose &amp; Why</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Hot: <code>Elastic Search</code></strong></td>
+                    <td><strong>14 days</strong> (TTL)</td>
+                    <td>Full-text &amp; regex search in near real time; costliest, so TTL auto-deletes after 14 days.</td>
+                </tr>
+                <tr>
+                    <td><strong>Warm: <code>Log DB (CassandraDB)</code></strong></td>
+                    <td><strong>45 days</strong> (Cron Svc)</td>
+                    <td>Write-optimized DB for millions of inserts/hr; serves <code>&gt;14d</code> searches with nominal delay. Daily <code>Cron Svc</code> soft-deletes <code>&gt;45 days</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Cold: <code>S3</code> (Blob Storage)</strong></td>
+                    <td><strong>Forever / Archive</strong></td>
+                    <td>Cheapest storage; keeps all raw/processed logs even after 45 days in case business increases retention (e.g. to 60/90 days).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">C. Follow-up: Alerting &amp; Live Tail Dashboard</h3>
+        <div class="two-col">
+            <div class="box">
+                <strong>Error Alerting Pipeline:</strong>
+                <p style="font-size:11.4px; line-height:15.5px; margin-top:4px;">When <code>Apache Flink</code> detects an error log, it publishes to <code>Kafka (alert_topic)</code> &rarr; <code>Alert Svc</code> reads <code>AlertPref Db</code> (rule book, e.g., <em>"alert only if checkout service has &gt;10 errors"</em>, ignoring minor non-P0 exceptions) &rarr; triggers <code>Notification Svc</code>, which reads <code>Client DB (pref)</code> and sends via <code>xmatter / email / sms / pager</code>.</p>
+            </div>
+            <div class="box">
+                <strong>Live Tail UI (<code>GET</code> vs <code>WS</code>):</strong>
+                <p style="font-size:11.4px; line-height:15.5px; margin-top:4px;">&bull; <strong>WebSocket (<code>WS /logs/tail/ws</code>):</strong> Full-duplex connection streaming new logs to the dashboard in near real time.<br>&bull; <strong>Polling (<code>GET /logs/tail</code>):</strong> Frontend manually polls every ~5 seconds to display recent logs.</p>
+            </div>
+        </div>
+
+        <div class="box" id="cheatsheet" style="margin-top:8px;">
+            <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+            <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15px;">
+                <li><strong>Flink &harr; Kafka Arrows:</strong> Whiteboard shows `Flink` &rarr; `Kafka` (for `alert_topic`), while `Flink` also reads `raw_logs` from `Kafka` (shown as bidirectional in our SVG).</li>
+                <li><strong>Microservice API Ingestion:</strong> Step 3 lists `POST /logs/ingest` &amp; `POST /logs/batch`, while Step 5 LLD groups incoming traffic into `Agent Based Svc` and `File Ingestion Svc`.</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 16: Distributed Logging</div>
+        <div class="page-number">Page 3 of 3</div>
+    </div>
+</body>
+
+</html>

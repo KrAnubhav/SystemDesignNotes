@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 13: Social Media Platform (Facebook / Instagram)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture12.html">Prev: Stock Broker (Zerodha)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 13 &mdash; Social Media (Facebook / Instagram)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture14.html">Next: Top K Leaderboard &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Social Media Platform (Facebook / Instagram)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 13 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture13.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Social Media Platform?</strong> An online platform allowing users to share photos, videos, and text with friends and followers, follow each other, and view a personalized feed. <em>Out of Scope:</em> Stories, Reels, and Chat/Messenger (covered in Lecture 8).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (5)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+                    <li><strong>Register &amp; login</strong> to application.</li>
+                    <li><strong>Create post</strong> (text / image / video).</li>
+                    <li><strong>Follow each other</strong> (or send friend request &mdash; simplified to Follow here).</li>
+                    <li><strong>Like / comment</strong> on posts.</li>
+                    <li><strong>View feed</strong> of posts from users they follow.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+                    <li><strong>Scale:</strong> <strong>500M DAU</strong> (Daily Active Users).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong> (eventual consistency; fine if a post takes 1 min or an hour to reach followers, but app must never be down).</li>
+                    <li><strong>Latency:</strong> Low latency &mdash; <strong>500ms</strong> to upload a post.</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:12.5px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Post</code></span>
+            <span>3. <code>Followers</code></span>
+            <span>4. <code>Like / Comment</code></span>
+            <span>5. <code>Feeds</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3 &mdash; 3 Groups / 18 Endpoints)</h2>
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:10px; line-height:14.5px;">
+            <div class="box">
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:11.5px;">1. User Onboarding:</strong><br>
+                <code>POST /api/v1/users/register</code><br>
+                <code>POST /api/v1/users/login</code><br>
+                <code>GET /api/v1/users/{user_id}/profile</code><br>
+                <code>PUT /api/v1/users/{user_id}/profile</code><br><br>
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:11.5px;">2. Post:</strong><br>
+                <code>POST /api/v1/posts</code><br>
+                <code>GET /api/v1/posts/{post_id}</code><br>
+                <code>PUT /api/v1/posts/{post_id}</code><br>
+                <code>DELETE /api/v1/posts/{post_id}</code><br>
+                <code>GET /api/v1/posts/feed?limit={limit}&amp;offset={offset} :Pagination</code> <span style="color:#4a5f7a;">(30&ndash;50/page)</span><br>
+                <code>GET /api/v1/users/{user_id}/posts: Pagination</code>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:11.5px;">3. Interaction:</strong><br>
+                <code>POST /api/v1/posts/{post_id}/like</code><br>
+                <code>DELETE /api/v1/posts/{post_id}/unlike</code><br>
+                <code>POST /api/v1/posts/{post_id}/comments</code><br>
+                <code>GET /api/v1/posts/{post_id}/comments</code><br>
+                <code>PUT /api/v1/comments/{comment_id}</code><br>
+                <code>DELETE /api/v1/comments/{comment_id}</code><br>
+                <code>POST /api/v1/users/{user_id}/follow</code><br>
+                <code>DELETE /api/v1/users/{id}/unfollow</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 13 &bull; Social Media (Facebook / Instagram)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 220" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a13h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="14" y="34" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="58" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="82" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="106" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="130" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="40" y="166" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/clients</text>
+
+                <line x1="66" y1="43" x2="112" y2="66" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a13h)"/>
+                <line x1="66" y1="67" x2="112" y2="78" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a13h)"/>
+                <line x1="66" y1="91" x2="112" y2="91" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a13h)"/>
+                <line x1="66" y1="115" x2="112" y2="104" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a13h)"/>
+                <line x1="66" y1="139" x2="112" y2="116" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a13h)"/>
+
+                <rect x="116" y="34" width="104" height="114" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="168" y="56" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="168" y="69" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">&amp; Load Balancer</text>
+                <text x="122" y="88" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="122" y="99" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Routing</text>
+                <text x="122" y="110" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Rate Limiting</text>
+
+                <!-- 5 Services -->
+                <rect x="284" y="12" width="106" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="337" y="28" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="284" y="50" width="106" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="337" y="66" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Content Svc</text>
+
+                <rect x="284" y="90" width="106" height="24" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="337" y="106" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Feed Svc</text>
+
+                <rect x="284" y="130" width="106" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="337" y="146" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Follower Svc</text>
+
+                <rect x="284" y="170" width="114" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="341" y="186" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Engagement Svc</text>
+
+                <line x1="220" y1="54" x2="280" y2="26" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="220" y1="74" x2="280" y2="62" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="220" y1="94" x2="280" y2="102" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="220" y1="114" x2="280" y2="142" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="220" y1="134" x2="280" y2="182" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <!-- DBs -->
+                <ellipse cx="484" cy="18" rx="38" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="484" y="22" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+                <line x1="390" y1="24" x2="444" y2="18" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <ellipse cx="484" cy="52" rx="38" ry="14" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="484" y="56" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Post DB</text>
+                <line x1="390" y1="58" x2="444" y2="52" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="390" y1="98" x2="448" y2="60" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <ellipse cx="484" cy="88" rx="34" ry="14" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="484" y="92" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <line x1="390" y1="68" x2="448" y2="86" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <ellipse cx="484" cy="130" rx="42" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="484" y="134" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Follower DB</text>
+                <line x1="390" y1="108" x2="444" y2="124" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+                <line x1="390" y1="142" x2="440" y2="132" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <ellipse cx="484" cy="166" rx="42" ry="14" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="484" y="170" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Comment DB</text>
+                <line x1="398" y1="178" x2="440" y2="168" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+
+                <ellipse cx="484" cy="200" rx="40" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="484" y="204" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Like DB</text>
+                <line x1="398" y1="188" x2="442" y2="198" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13h)"/>
+            </svg>
+        </div>
+
+        <h2 class="section">5. LLD Part A &mdash; User, Content Moderation, Follower &amp; Engagement</h2>
+        <ul>
+            <li><strong>User Svc &rarr; User DB (Postgres):</strong> <code>(user_id, username, email, password, phone, ...metadata)</code>. Issues <strong>JWT token</strong> on login.</li>
+            <li><strong>Content Svc &amp; Moderation Pipeline:</strong> Posts buffer in <strong>Kafka (<code>raw_post</code>)</strong> &rarr; <strong>Moderator Svc</strong> (AI/ML sanitization):
+                <ul>
+                    <li>If blocked (malicious/vulgar) &rarr; <strong><code>blocked_post</code></strong> &rarr; <strong>Notification Svc</strong> alerts user.</li>
+                    <li>If valid &rarr; <strong><code>filtered_post</code></strong> &rarr; <strong>Post Consumer Svc</strong> saves text/metadata to <strong>PostDB (Cassandra)</strong> and image/video to <strong>S3</strong> (video chunking/encoding uses Lecture 4 OTT pipeline!).</li>
+                </ul>
+            </li>
+            <li><strong>Follower Svc &rarr; Follower DB (Postgres):</strong> <code>(follow_id [UUID], follower_id, following_id, status, timestamp, ...metadata)</code>. <em>Why Postgres instead of Graph DB?</em> We only store direct follower/following pairs (use Graph DB only if asked for friends-of-friends suggestions!).</li>
+            <li><strong>Engagement (Likes &amp; Comments):</strong> Millions of concurrent likes/comments buffer in <strong>Kafka</strong> (guaranteed at-least-once delivery) &rarr; <strong>Engagement Svc</strong> &rarr; <strong>Comment DB (Cassandra)</strong> &amp; <strong>Like DB (Postgres)</strong> (+ an aggregator to update <code>like_count</code>).</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 13 &bull; Social Media (Facebook / Instagram)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Feed Generation (Fanout Push vs Pull + Backfill)</h2>
+        <p><strong>Why not compute feeds at runtime?</strong> Joining 10,000 friends' posts from <code>PostDB</code> when a user opens the app would hang the frontend! Instead, we precompute feeds using the <strong>Fanout Model</strong>:</p>
+
+        <div class="two-col">
+            <div class="box" style="font-size:12px; line-height:17px;">
+                <strong style="color:#2f6b3a;">1. Push Model (Fanout on Write):</strong><br>
+                <em>For normal users (small friend circle):</em><br>
+                &bull; <code>Fanout Svc (PUSH)</code> reads <code>filtered_post</code> from Kafka &amp; checks <strong>Followers Cache (top followers)</strong>.<br>
+                &bull; Emits <code>&lt;post, List&lt;FriendsUserId&gt;&gt;</code> to Kafka &rarr; <strong>Fanout Consumer</strong> reads <code>PostDB</code> &amp; writes to <strong>Feed Cache</strong> (50&ndash;100 posts/user + TTL) &amp; <strong>FeedDB</strong>!
+            </div>
+            <div class="box" style="font-size:12px; line-height:17px;">
+                <strong style="color:#8c1c1c;">2. Pull Model (Fanout on Read / Celebrity):</strong><br>
+                <em>For celebrities (millions of followers):</em><br>
+                &bull; Pushing 1 post to 50M followers' caches would overload the system!<br>
+                &bull; Instead, celebrity posts are pulled on demand via the <strong>Backfill</strong> pipeline when a user scrolls!
+            </div>
+        </div>
+
+        <h3 class="subsection">Infinite Scroll &amp; Celebrity Pull: Post Materializer + Backfill + Top Followers Cache</h3>
+        <ol style="font-size:12.2px; line-height:18px;">
+            <li><strong>Post Materializer &rarr; Redis (<code>author_latest_post</code>):</strong> Consumes <code>filtered_post</code> from Kafka and caches every author's <strong>recent 100 posts</strong> in Redis!</li>
+            <li><strong>Followers Cache (<code>top followers</code>):</strong> An AI/ML model tracks the 100&ndash;200 friends/celebrities a user interacts with most (out of thousands of connections) and caches them!</li>
+            <li><strong>Backfill Svc (on scroll past 50&ndash;100 precomputed posts, or for celebrities):</strong> Makes just <strong>2 super-fast cache reads</strong> &mdash; <code>Followers Cache</code> + <code>Redis (author_latest_post)</code> &mdash; and pushes <code>&lt;userId, List&lt;postId&gt;&gt;</code> to Kafka &rarr; <strong>Fanout Consumer</strong> populates <code>Feed Cache</code> &amp; <code>FeedDB</code>!</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 13 &bull; Social Media (Facebook / Instagram)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">7. Complete Whiteboard Diagram (5. Low Level / Deep Dive)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 430" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a13d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients + Gateway -->
+                <rect x="8" y="130" width="38" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="152" width="38" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="174" width="38" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="196" width="38" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="218" width="38" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="27" y="250" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/clients</text>
+
+                <rect x="78" y="126" width="76" height="114" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="116" y="148" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="116" y="159" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">&amp; Load Balancer</text>
+                <text x="83" y="176" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="83" y="186" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Routing, RL</text>
+
+                <line x1="46" y1="138" x2="75" y2="148" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="46" y1="160" x2="75" y2="164" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="46" y1="182" x2="75" y2="182" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="46" y1="204" x2="75" y2="200" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="46" y1="226" x2="75" y2="216" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <!-- User Svc -> User DB -->
+                <rect x="200" y="34" width="68" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="234" y="50" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+                <ellipse cx="326" cy="24" rx="30" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="326" y="28" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+                <line x1="154" y1="142" x2="198" y2="50" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="268" y1="42" x2="294" y2="30" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <!-- Content Svc -> Kafka -> Moderator / Post Consumer / Post Materializer / Fanout -->
+                <rect x="200" y="106" width="76" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="238" y="122" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Content Svc</text>
+                <line x1="154" y1="158" x2="198" y2="122" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="296" y="106" width="54" height="26" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="323" y="123" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+                <line x1="276" y1="118" x2="294" y2="118" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a13d)"/>
+                <text x="323" y="144" font-family="Courier New, monospace" font-size="5.6" fill="#8c1c1c" text-anchor="middle">raw_post / filtered / blocked</text>
+
+                <rect x="290" y="64" width="74" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.2"/>
+                <text x="327" y="79" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Moderator Svc</text>
+                <line x1="323" y1="106" x2="325" y2="88" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="392" y="62" width="84" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="434" y="77" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+                <line x1="350" y1="110" x2="394" y2="84" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="392" y="106" width="84" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="434" y="122" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Post Consumer</text>
+                <line x1="350" y1="118" x2="390" y2="118" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <ellipse cx="536" cy="96" rx="30" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="536" y="100" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">PostDB</text>
+                <line x1="476" y1="112" x2="506" y2="100" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="488" y="98" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">text/meta</text>
+                <text x="570" y="88" font-family="Courier New, monospace" font-size="5.5" fill="#2f6b3a">Post(Cassandra): post_id, user_id,</text>
+                <text x="570" y="96" font-family="Courier New, monospace" font-size="5.5" fill="#2f6b3a">type, text, media/thumb_url, counts</text>
+
+                <ellipse cx="536" cy="134" rx="28" ry="14" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="536" y="138" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <line x1="476" y1="124" x2="506" y2="132" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="490" y="136" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">img/vid</text>
+
+                <!-- Post Materializer -> Redis (recent 100) + Backfill -->
+                <rect x="200" y="168" width="76" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="238" y="184" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Post Materializer</text>
+                <line x1="304" y1="132" x2="254" y2="166" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <ellipse cx="326" cy="186" rx="30" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="326" y="184" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="326" y="195" font-family="Courier New, monospace" font-size="5.5" fill="#8c1c1c" text-anchor="middle">recent 100 post</text>
+                <line x1="276" y1="182" x2="294" y2="184" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="200" y="218" width="68" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="234" y="233" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Backfill</text>
+                <line x1="312" y1="198" x2="262" y2="218" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <!-- Fanout Svc (PUSH) -> Kafka -> Fanout Consumer -> Feed Cache & FeedDB -->
+                <rect x="386" y="168" width="68" height="26" rx="4" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="420" y="180" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Fanout Svc</text>
+                <text x="420" y="190" font-family="Courier New, monospace" font-size="6.5" fill="#8c1c1c" text-anchor="middle">(PUSH)</text>
+                <line x1="348" y1="126" x2="396" y2="166" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="478" y="186" width="52" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="504" y="202" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+                <line x1="454" y1="186" x2="476" y2="194" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="498" y="180" font-family="Courier New, monospace" font-size="5.5" fill="#1e3a5f" text-anchor="middle">&lt;post,List&lt;Friends&gt;&gt;</text>
+                <line x1="268" y1="226" x2="476" y2="202" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="406" y="220" font-family="Courier New, monospace" font-size="5.5" fill="#1e3a5f" text-anchor="middle">&lt;userId,List&lt;postId&gt;&gt;</text>
+
+                <rect x="556" y="186" width="82" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="597" y="202" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Fanout Consumer</text>
+                <line x1="530" y1="198" x2="554" y2="198" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="588" y1="186" x2="546" y2="110" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="644" y="186" font-family="Courier New, monospace" font-size="5.8" font-weight="bold" fill="#1e3a5f">Feed Generation (Fanout):</text>
+                <text x="644" y="195" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">- Pull (celebrity)</text>
+                <text x="644" y="204" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">- Push (small friend circle)</text>
+
+                <ellipse cx="458" cy="272" rx="38" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="458" y="276" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Feed Cache</text>
+                <ellipse cx="556" cy="272" rx="32" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="556" y="276" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">FeedDB</text>
+                <line x1="576" y1="210" x2="480" y2="256" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="518" y="232" font-family="Courier New, monospace" font-size="5.5" fill="#1e3a5f">- write</text>
+                <line x1="590" y1="210" x2="564" y2="256" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <text x="586" y="236" font-family="Courier New, monospace" font-size="5.5" fill="#1e3a5f">- write</text>
+                <line x1="496" y1="272" x2="522" y2="272" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a13d)"/>
+                <text x="509" y="284" font-family="Courier New, monospace" font-size="5.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">-read</text>
+
+                <!-- Feed Svc, Followers Cache, Follower Svc, Engagement Svc -->
+                <rect x="200" y="264" width="68" height="24" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="234" y="280" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Feed Svc</text>
+                <line x1="154" y1="196" x2="202" y2="262" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="234" y1="264" x2="234" y2="242" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="268" y1="274" x2="418" y2="272" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a13d)"/>
+                <text x="342" y="268" font-family="Courier New, monospace" font-size="5.8" fill="#1e3a5f" text-anchor="middle">- read</text>
+
+                <ellipse cx="326" cy="306" rx="42" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="326" y="304" font-family="Kalam, cursive" font-size="7.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Followers Cache</text>
+                <text x="326" y="314" font-family="Courier New, monospace" font-size="5.5" fill="#8c1c1c" text-anchor="middle">(top followers)</text>
+                <line x1="246" y1="240" x2="306" y2="292" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="410" y1="194" x2="346" y2="290" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+
+                <rect x="200" y="336" width="76" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="238" y="351" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Follower Svc</text>
+                <ellipse cx="356" cy="346" rx="38" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="356" y="350" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Follower DB</text>
+                <line x1="154" y1="216" x2="202" y2="334" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="276" y1="346" x2="316" y2="346" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="348" y1="332" x2="336" y2="322" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a13d)"/>
+                <text x="400" y="340" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">Follower(Postgres): follow_id,</text>
+                <text x="400" y="348" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">follower_id, following_id, status, ts</text>
+
+                <rect x="200" y="382" width="50" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="225" y="397" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+                <rect x="276" y="382" width="84" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="318" y="397" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Engagement Svc</text>
+                <ellipse cx="424" cy="374" rx="36" ry="13" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="424" y="378" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Comment DB</text>
+                <text x="466" y="376" font-family="Courier New, monospace" font-size="5.5" fill="#2f6b3a">Comment: comment_id, post_id, user_id, like_count</text>
+                <ellipse cx="424" cy="408" rx="32" ry="13" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="424" y="412" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Like DB</text>
+                <text x="466" y="410" font-family="Courier New, monospace" font-size="5.5" fill="#1e3a5f">Like(Postgres): like_id, post/comment_id, user_id, reaction</text>
+
+                <line x1="140" y1="240" x2="212" y2="380" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="250" y1="393" x2="274" y2="393" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="360" y1="388" x2="388" y2="376" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+                <line x1="360" y1="398" x2="390" y2="408" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a13d)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 13 &bull; Social Media (Facebook / Instagram)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 (SCHEMAS + CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">8. Complete Database Schemas &amp; Quick Revision Cheat Sheet</h2>
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:10.5px; line-height:15px;">
+            <div class="box">
+                <strong style="color:#2f6b3a;">Post (Cassandra):</strong><br>
+                <code>post_id, user_id, post_type, content_text, media_url, thumbnail_url, like_count, share_count, comment_count, ..metadata</code><br><br>
+                <strong style="color:#2f6b3a;">Follower (Postgres):</strong><br>
+                <code>follow_id, follower_id, following_id, status, timestamp, ...metadata</code>
+            </div>
+            <div class="box">
+                <strong style="color:#2f6b3a;">Comment (Cassandra):</strong><br>
+                <code>comment_id, post_id, user_id, like_count, ..metadata</code><br><br>
+                <strong style="color:#2f6b3a;">Like (Postgres):</strong><br>
+                <code>like_id, post_id/comment_id, user_id, reaction_type, ..metadata</code>
+            </div>
+        </div>
+
+        <table style="margin-top:8px;">
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component</th>
+                    <th style="width:76%;">Key Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Content Moderation</strong></td>
+                    <td><code>Kafka (raw_post)</code> &rarr; <code>Moderator Svc</code> (AI/ML) &rarr; <code>filtered_post</code> (PostDB+S3) or <code>blocked_post</code> (Notify).</td>
+                </tr>
+                <tr>
+                    <td><strong>Fanout Push (Normal)</strong></td>
+                    <td><code>Fanout Svc (PUSH)</code> &rarr; <code>Kafka</code> &rarr; <code>Fanout Consumer</code> precomputes 50&ndash;100 posts into <code>Feed Cache</code> &amp; <code>FeedDB</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Fanout Pull (Celebrity)</strong></td>
+                    <td>Celebrities aren't pushed to 50M feeds; <code>Backfill</code> pulls via <code>Followers Cache</code> + <code>Redis (recent 100 post)</code>.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:8px;">
+            <div class="box" style="font-size:12px; line-height:18px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>500M DAU</strong> | Upload latency: <strong>500ms</strong><br>
+                &bull; Feed page size: <strong>30&ndash;50 posts</strong> | Precomputed cache: <strong>50&ndash;100 posts</strong><br>
+                &bull; Author recent cache: <strong>100 posts</strong> | Top followers: <strong>100&ndash;200</strong>
+            </div>
+            <div class="box" style="font-size:12px; line-height:18px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typo: <code>Paginatioo</code> = Pagination.<br>
+                &bull; Captions: <code>blog post</code> = blocked_post, <code>metalizer</code> = materializer, <code>lacks</code> = lakhs, <code>10%</code> = 10 people, <code>round drumming</code> = Round Robin.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 13 &bull; Social Media (Facebook / Instagram) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+</body>
+
+</html>

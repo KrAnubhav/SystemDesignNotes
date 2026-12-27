@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 3: E-Commerce Platform (Amazon / Flipkart)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture2.html">Prev: BookMyShow</a>
+            &nbsp;|&nbsp;
+            <span>HLD 3 &mdash; E-Commerce Platform (Amazon / Flipkart)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture4.html">Next: OTT (Netflix) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 3 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture3.txt</code> + Whiteboard</div>
+
+        <p><strong>What is an E-Commerce Platform?</strong> An online shopping platform that allows users to purchase mobiles, laptops, cameras, books, watches, apparel, shoes, etc. (e.g., Amazon, Flipkart).</p>
+        <p class="small-note"><em>Scoping Tip:</em> Amazon is huge! Always clarify with the interviewer whether to focus on the <strong>User Flow</strong> or the <strong>Warehouse / Backend Inventory Flow</strong> (here we cover the full user flow + inventory concurrency).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (6)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Search &amp; find products</strong> based on product title or names.</li>
+                    <li><strong>View product details:</strong> description, image, available quantity, manufacturer, reviews.</li>
+                    <li><strong>Select quantity &amp; add to cart.</strong></li>
+                    <li><strong>Make payment &amp; do checkout.</strong></li>
+                    <li><strong>Check status of the order.</strong></li>
+                    <li><strong>Manage purchase of limited-stock items</strong> (e.g., iPhone flash sale: thousands of users buying 5&ndash;6 iPhones).</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Scale:</strong> <strong>10 orders/second</strong> &amp; <strong>10M MAU</strong> (Monthly Active Users).</li>
+                    <li><strong>Low Latency:</strong> Searching should respond within <strong>~200 ms</strong>.</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <ul>
+                            <li><strong>Highly Available:</strong> Searching &amp; viewing items.</li>
+                            <li><strong>Highly Consistent:</strong> Placing the order (<strong>Payment &amp; Order Management</strong> + <strong>Inventory Management</strong>).</li>
+                        </ul>
+                    </li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Identify Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Product</code></span>
+            <span>3. <code>Cart</code></span>
+            <span>4. <code>Order</code></span>
+            <span>5. <code>Checkout</code></span>
+        </div>
+
+        <div class="callout green">
+            <div class="callout-title">Why Both Availability and Consistency Matter Here</div>
+            <p>At <strong>10M MAU</strong> and <strong>10 orders/sec</strong>, a monolith cannot handle the load, so we use <strong>Microservices</strong>. If Search goes down, users leave &rArr; <strong>High Availability</strong>. If Payment/Order or Inventory loses consistency (selling out-of-stock items), Amazon's reputation &amp; finances break &rArr; <strong>High Consistency</strong>.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. API Designing (Step 3 &mdash; 1-to-1 with Requirements)</h2>
+        <ol style="font-size:13px; line-height:20px;">
+            <li><strong>Search Products:</strong><br>
+                <code>GET: /v1/product/search?q={searchTerm} &rarr; List&lt;ProductId - Partial Info&gt; :Pagination</code>
+                <ul>
+                    <li>Returns matching <code>ProductId</code>s + partial info (thumbnail, price) using <strong>Pagination</strong> so thousands of results don't hang the frontend.</li>
+                </ul>
+            </li>
+            <li><strong>View Product Details:</strong><br>
+                <code>GET: /v1/product/{productId} + all other CRUD &rarr; return product Details</code> (full JSON metadata).
+            </li>
+            <li><strong>Add to Cart (+ Update/Delete CRUD verbally noted to save interview time):</strong><br>
+                <code>POST: /v1/cart/add {post body: all product ids} + all other CRUD &rarr; return cartId</code>
+                <ul>
+                    <li>Pass <code>userId</code> in the <strong>request header</strong> (for security), not the body.</li>
+                </ul>
+            </li>
+            <li><strong>Two-Step Checkout &amp; Payment:</strong><br>
+                <code>POST: /v1/checkout {post body: all product ids with qty &amp; price} &rarr; return orderId</code><br>
+                <code>POST: /v1/payment {post body: orderId}</code> (+ card details, expiry, CVV &rarr; calls Payment Gateway).
+            </li>
+            <li><strong>Check Order Status:</strong><br>
+                <code>GET: /v1/status/{orderId}</code>
+            </li>
+        </ol>
+
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Microservices Overview)</h2>
+        <p class="small-note"><em>Whiteboard Note:</em> In the lecture, HLD was drawn first and then evolved in-place into <code>5. Low Level Designing</code> on the board (so Section 4 doesn't appear separately on the final whiteboard). Here is the clean HLD breakdown:</p>
+        <ul>
+            <li><strong>Load Balancer (Round Robin) + API Gateway:</strong> Handles <strong>routing</strong>, <strong>authentication &amp; authorization</strong>, and <strong>rate limiting</strong>.</li>
+            <li><strong>7 Core Microservices + Databases:</strong>
+                <ul>
+                    <li><code>User Svc</code> &rarr; <code>User DB</code> (signup/login, addresses)</li>
+                    <li><code>Product Svc</code> &rarr; <code>Product DB</code> (product catalog metadata)</li>
+                    <li><code>Search</code> &rarr; queries product data for search terms</li>
+                    <li><code>Cart Svc</code> &rarr; <code>Cart DB</code> (items in user's cart)</li>
+                    <li><code>Checkout</code> &rarr; <code>Payment Svc</code> &rarr; <code>Payment Gateway</code> (3rd party) &amp; <code>Payment DB</code></li>
+                    <li><code>Order Status Svc</code> &rarr; <code>Order DB</code> (read/write order status &amp; history)</li>
+                </ul>
+            </li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. LLD Part A &mdash; User, Search, Product, Media (S3/CDN) &amp; Cart</h2>
+
+        <h3 class="subsection">A. User Service &amp; Authentication</h3>
+        <ul>
+            <li><strong>DB: MySQL</strong> (simple, consistent user data). Schema: <code>User (Id, name, email, password, Address[])</code>.</li>
+            <li><strong>Flow:</strong> On login, credentials are verified against User DB &rarr; server issues a <strong>JWT token</strong> &rarr; <strong>API Gateway / Load Balancer</strong> validates that JWT on all subsequent microservice calls.</li>
+        </ul>
+
+        <h3 class="subsection">B. Search Service + Elasticsearch + CDC</h3>
+        <ul>
+            <li>Scanning thousands/millions of products in MySQL (even with a title index) is too slow for <strong>~200ms</strong> latency.</li>
+            <li><strong>Solution:</strong> <code>Search</code> queries <strong>Elasticsearch</strong> (highly optimized for text search) + an optional <strong>Redis</strong> cache layer (shown on whiteboard between Search &amp; Elasticsearch for hot queries &mdash; <em>Added explanation</em>).</li>
+            <li><strong>How data stays synced:</strong> A <strong>CDC (Change Data Capture)</strong> pipeline (connector captures DB deltas &rarr; Kafka &rarr; Elasticsearch) pushes real-time changes from <code>Product DB</code> into Elasticsearch.</li>
+        </ul>
+
+        <h3 class="subsection">C. Product Service (MongoDB) + Images (S3 &amp; CDN)</h3>
+        <ul>
+            <li><strong>DB: MongoDB (DocumentDB):</strong> Different products (mobiles vs shoes vs books) have <em>different</em> attributes! MongoDB gives a <strong>flexible JSON schema</strong>. Schema: <code>Product (productId, title, category, price, qty, currency)</code>.</li>
+            <li><strong>Images (S3 + CDN):</strong> Never store 2MB high-res images inside the DB! Store images in <strong>Amazon S3</strong> (blob storage), replicate them to a <strong>CDN</strong> (edge servers close to users), and store only the <strong>URLs</strong> in MongoDB so the frontend loads images super fast from the CDN.</li>
+        </ul>
+
+        <h3 class="subsection">D. Cart Service (PostgreSQL)</h3>
+        <ul>
+            <li><strong>DB: PostgreSQL</strong> (consistent). Schema: <code>Cart (cartId, userId, Items(productId, Qty, Price, currency))</code>.</li>
+            <li><strong>Important Price Gotcha:</strong> Even though <code>Price</code> appears in the whiteboard Cart schema, the teacher explicitly warns: <strong>don't rely on a cached price in Cart!</strong> If you add an iPhone at &#8377;1,00,000 and open your cart 10 days later, the price may have changed &rarr; Cart Service fetches the live price from <code>Product DB</code> on refresh.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Checkout, Payment &amp; Kafka Consistency</h2>
+
+        <h3 class="subsection">Step-by-Step Pre-Checkout &amp; Payment Flow</h3>
+        <ol>
+            <li>User clicks Checkout &rarr; <strong>Checkout Service</strong> calls <strong>Inventory Service</strong> (<em>&ldquo;check the stock availability before checkout&rdquo;</em>) to verify requested quantities exist (e.g., if you added 3 iPhones yesterday, check if 3 are still in stock today!).</li>
+            <li>If out of stock &rarr; fail immediately before payment. If in stock &rarr; acquire <strong>Redis Lock</strong> (see Page 5) &rarr; <code>1. Make Payment</code> via <strong>Payment Service</strong> &rarr; <strong>Payment Gateway</strong>.</li>
+            <li><strong>Payment Service</strong> saves every transaction (success <em>or</em> failure) in <strong>Payment DB</strong> and acknowledges Checkout.</li>
+        </ol>
+
+        <h3 class="subsection">Why Direct 3-Way Updates Fail &rarr; Use Kafka!</h3>
+        <div class="callout">
+            <div class="callout-title">The Consistency &amp; Idempotency Problem</div>
+            <p>After payment succeeds, 3 things must happen: <strong>(1)</strong> update Payment DB, <strong>(2)</strong> decrement Inventory DB, <strong>(3)</strong> update Order DB. If Checkout/Payment makes 3 separate sync API calls and #2 or #3 fails after payment succeeds, the system becomes inconsistent!</p>
+        </div>
+        <ul>
+            <li><strong>Solution:</strong> Once Payment Service acknowledges Checkout, Checkout publishes a single <strong>event</strong> (full cart + payment status) to <strong>Kafka</strong> (highly available).</li>
+            <li><strong>Downstream Kafka Consumers</strong> reliably consume and update:
+                <ol>
+                    <li><strong>Payment DB</strong> (<code>update payment info</code> &mdash; schema: <code>paymentID, orderID, timestamp, status, amount, ...</code>)</li>
+                    <li><strong>Inventory Service</strong> (<code>update stock</code> &rarr; decrements <code>Inventory</code> Postgres DB)</li>
+                    <li><strong>Consumer &rarr; Order DB (MySQL)</strong> (schema: <code>orderId, userId, Items(productId, Qty, Price, currency), total, status</code>; plus <code>paymentId</code>) &amp; <strong>Notification System</strong> (notifies user of order status).</li>
+                </ol>
+            </li>
+            <li><strong>Order Status Service:</strong> Simply queries <strong>Order DB (MySQL)</strong> by <code>orderId</code> to show live order status.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">7. LLD Part C &mdash; Flash Sale Concurrency &amp; Inventory Sync</h2>
+
+        <h3 class="subsection">1. Solving Limited-Stock Race Condition (Redis Lock)</h3>
+        <p><strong>Scenario:</strong> Flash sale on <strong>1 remaining iPhone</strong>! We have <strong>10 Checkout pods</strong> (to handle 10 orders/sec). Ten users click Buy simultaneously &rarr; all 10 Checkout pods ask Inventory Service &rarr; all 10 hear <em>&ldquo;1 iPhone available!&rdquo;</em> &rarr; all 10 pay &rarr; disaster!</p>
+        <ul>
+            <li><strong>Solution &mdash; Redis Lock:</strong> Before going to Payment, Checkout acquires a <strong>Redis Lock</strong> on <code>(productId, userId, qty)</code> with a <strong>TTL of 30 seconds to 1 minute</strong> (max checkout time).</li>
+            <li>When User 2's Checkout pod tries to acquire the lock, it sees the lock exists &rarr; fails fast and notifies User 2 (<em>out of stock</em>).</li>
+            <li>On successful payment, the lock is released; if User 1 abandons payment, the lock auto-expires after 1 min TTL.</li>
+        </ul>
+        <div class="callout">
+            <div class="callout-title">Added Explanation (Redis Lock Edge Case)</div>
+            <p>Use an atomic Redis command (e.g., <code>SET key value NX EX 60</code>) to avoid check-then-set races. Note also: if 5 iPhones remain and 5 different users each buy 1, a single per-product lock would serialize them unnecessarily &mdash; in production, an atomic Redis decrement (<code>DECRBY</code> / Lua script) on available stock handles multi-unit flash sales.</p>
+        </div>
+
+        <h3 class="subsection">2. Inventory DB (Single Source of Truth) + Redis Cache + CDC</h3>
+        <ul>
+            <li><strong>Inventory DB: PostgreSQL</strong>, indexed on <code>productId</code> &mdash; the <strong>only source of truth</strong> for stock quantities.</li>
+            <li><strong>Preventing Inventory DB SPOF / Overload:</strong> At 10 orders/sec + stock checks, hitting Inventory DB every time is heavy &rarr; add a <strong>Redis cache</strong> in front of Inventory DB.</li>
+            <li><strong>Keeping Cache Consistent:</strong> Use either <strong>Write-Through Caching</strong> (Inventory Service updates Redis + DB together) OR <strong>CDC</strong> (<em>&ldquo;cdc to invalidate and update qty change&rdquo;</em>) when stock changes.</li>
+            <li><strong>Syncing <code>qty</code> to Product DB &amp; Search:</strong> When Inventory DB changes, <strong>CDC &rarr; Sync Kafka</strong> updates <code>qty</code> in <strong>Product DB (MongoDB)</strong> &rarr; <strong>CDC</strong> updates <strong>Elasticsearch</strong> in near real time!</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Whiteboard Diagram (5. Low Level Designing)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 530" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a3" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients -->
+                <rect x="10" y="155" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="10" y="183" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="10" y="211" width="42" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="31" y="250" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients</text>
+
+                <line x1="52" y1="166" x2="76" y2="184" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="52" y1="194" x2="76" y2="194" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="52" y1="222" x2="76" y2="204" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+
+                <!-- API Gateway -->
+                <rect x="80" y="128" width="76" height="142" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="118" y="154" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="85" y="172" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- authentication</text>
+                <text x="85" y="184" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- rate limiting</text>
+                <text x="85" y="196" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- routing</text>
+
+                <!-- Gateway arrows to 6 services -->
+                <line x1="156" y1="145" x2="210" y2="42" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="156" y1="165" x2="210" y2="96" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="156" y1="185" x2="210" y2="152" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="156" y1="205" x2="210" y2="206" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="156" y1="225" x2="210" y2="262" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="156" y1="250" x2="205" y2="352" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+
+                <!-- Services -->
+                <rect x="214" y="24" width="96" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="262" y="44" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="214" y="78" width="96" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="262" y="98" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search</text>
+
+                <rect x="214" y="134" width="96" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="262" y="154" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Product Svc</text>
+
+                <rect x="214" y="188" width="96" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="262" y="208" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cart Svc</text>
+
+                <rect x="214" y="244" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="267" y="264" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Status Svc</text>
+
+                <!-- User DB + Redis + S3 + Elastic Search -->
+                <line x1="310" y1="38" x2="386" y2="26" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="426" cy="28" rx="36" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="426" y="26" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+                <text x="426" y="38" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a" text-anchor="middle">MySql</text>
+                <text x="468" y="14" font-family="Courier New, monospace" font-size="7.5" fill="#1e3a5f">User: Id, name, email, pwd, Address[]</text>
+
+                <ellipse cx="352" cy="70" rx="22" ry="13" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="352" y="74" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <line x1="310" y1="88" x2="330" y2="74" stroke="#1e3a5f" stroke-width="1.1"/>
+                <line x1="374" y1="68" x2="394" y2="66" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a3)"/>
+
+                <line x1="310" y1="94" x2="392" y2="70" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="436" cy="68" rx="40" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="436" y="72" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic Search</text>
+
+                <!-- S3 -->
+                <circle cx="358" cy="116" r="16" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="358" y="120" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">s3</text>
+                <line x1="310" y1="100" x2="342" y2="112" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a3)"/>
+                <line x1="310" y1="144" x2="342" y2="124" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a3)"/>
+
+                <!-- Product DB (MongoDB) + CDC to ES -->
+                <line x1="310" y1="150" x2="394" y2="146" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="436" cy="146" rx="38" ry="20" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="436" y="150" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Product</text>
+                <line x1="436" y1="126" x2="436" y2="88" stroke="#8c1c1c" stroke-width="1.4" marker-end="url(#a3)"/>
+                <text x="442" y="106" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c">CDC</text>
+                <text x="480" y="114" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#2f6b3a">MongoDB (DocumentDB)</text>
+                <text x="480" y="125" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Product: productId, title,</text>
+                <text x="480" y="135" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">category, price, qty, currency</text>
+
+                <!-- Cart DB -->
+                <line x1="310" y1="204" x2="386" y2="204" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="430" cy="204" rx="40" ry="22" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="430" y="201" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cart DB</text>
+                <text x="430" y="213" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a" text-anchor="middle">Postgres</text>
+                <text x="476" y="198" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Cart: cartId, userId,</text>
+                <text x="476" y="208" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Items(productId, Qty, Price, curr)</text>
+
+                <!-- Sync Kafka from Inventory -> Product -->
+                <rect x="526" y="164" width="76" height="22" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="564" y="179" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Sync Kafka</text>
+                <line x1="526" y1="170" x2="474" y2="154" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="600" y1="248" x2="574" y2="188" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a3)"/>
+                <text x="596" y="220" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c">CDC</text>
+
+                <!-- Inventory Svc, Redis, Inventory DB -->
+                <rect x="368" y="250" width="90" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="413" y="268" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Inventory Svc</text>
+
+                <ellipse cx="496" cy="264" rx="22" ry="13" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="496" y="268" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <line x1="458" y1="264" x2="472" y2="264" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <line x1="518" y1="264" x2="554" y2="264" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+
+                <ellipse cx="598" cy="268" rx="40" ry="22" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="598" y="272" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Inventory</text>
+                <text x="642" y="254" font-family="Courier New, monospace" font-size="7.5" fill="#1e3a5f">(Postgres) Index: productId</text>
+                <text x="642" y="265" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">Qty - source of truth</text>
+                <text x="536" y="246" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">cdc invalidate &amp; update qty</text>
+
+                <!-- Order DB -->
+                <line x1="320" y1="266" x2="494" y2="338" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="536" cy="346" rx="40" ry="22" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="536" y="343" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order DB</text>
+                <text x="536" y="355" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a" text-anchor="middle">MySql</text>
+                <text x="582" y="330" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Order: orderId, userId,</text>
+                <text x="582" y="340" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Items(...), total, status</text>
+
+                <!-- Checkout, Redis Lock, Payment Svc, Gateway -->
+                <rect x="206" y="348" width="102" height="36" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="257" y="370" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Checkout</text>
+
+                <line x1="308" y1="354" x2="386" y2="280" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a3)"/>
+                <text x="314" y="314" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">check stock before checkout</text>
+
+                <!-- Redis Lock -->
+                <line x1="308" y1="370" x2="338" y2="370" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a3)"/>
+                <ellipse cx="368" cy="370" rx="28" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="368" y="374" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis Lock</text>
+                <text x="368" y="396" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a" text-anchor="middle">TTL 1min / release on pay</text>
+
+                <!-- Make Payment -> Payment Svc -> Payment Gateway -->
+                <line x1="257" y1="384" x2="257" y2="424" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a3)"/>
+                <text x="200" y="408" font-family="Courier New, monospace" font-size="8" fill="#1e3a5f">1. Make Payment</text>
+
+                <rect x="206" y="428" width="102" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="257" y="448" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+
+                <line x1="257" y1="460" x2="257" y2="488" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a3)"/>
+                <rect x="196" y="492" width="122" height="28" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="257" y="510" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <!-- Kafka & Consumers -->
+                <rect x="382" y="424" width="66" height="34" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="415" y="445" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+
+                <line x1="308" y1="444" x2="378" y2="444" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a3)"/>
+                <text x="342" y="458" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a" text-anchor="middle">update status</text>
+
+                <!-- Kafka -> Inventory Svc -->
+                <line x1="415" y1="424" x2="415" y2="282" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a3)"/>
+                <text x="420" y="346" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">update stock</text>
+
+                <!-- Kafka -> Payment DB -->
+                <line x1="415" y1="458" x2="415" y2="484" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a3)"/>
+                <ellipse cx="415" cy="506" rx="40" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="415" y="510" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+                <text x="460" y="494" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Payment: paymentID, orderID,</text>
+                <text x="460" y="505" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">timestamp, status, amount...</text>
+
+                <!-- Kafka -> Consumer -> Order DB & Notification -->
+                <line x1="448" y1="440" x2="498" y2="432" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a3)"/>
+                <rect x="502" y="416" width="76" height="28" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="540" y="434" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Consumer</text>
+
+                <line x1="540" y1="416" x2="540" y2="370" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a3)"/>
+                <line x1="564" y1="444" x2="594" y2="474" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a3)"/>
+                <rect x="558" y="478" width="122" height="28" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="619" y="496" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification System</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">9. Quick Revision Cheat Sheet &amp; Database Map</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Service / Layer</th>
+                    <th style="width:24%;">Storage / Tech</th>
+                    <th style="width:56%;">Key Design Decision &amp; Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>API Gateway / LB</strong></td>
+                    <td>Round Robin + JWT</td>
+                    <td>Routing, rate limiting, and JWT authentication at the edge.</td>
+                </tr>
+                <tr>
+                    <td><strong>User Svc</strong></td>
+                    <td>MySQL</td>
+                    <td>Consistent user profile &amp; addresses; issues JWT on login.</td>
+                </tr>
+                <tr>
+                    <td><strong>Product Svc + Media</strong></td>
+                    <td>MongoDB + S3 + CDN</td>
+                    <td>Flexible JSON schema per product category; 2MB images in S3 + CDN.</td>
+                </tr>
+                <tr>
+                    <td><strong>Search Svc</strong></td>
+                    <td>Elasticsearch (+ Redis)</td>
+                    <td><code>~200ms</code> text search; synced via <strong>CDC</strong> from Product DB.</td>
+                </tr>
+                <tr>
+                    <td><strong>Cart Svc</strong></td>
+                    <td>PostgreSQL</td>
+                    <td>Consistent cart storage; fetches live price from Product DB on refresh.</td>
+                </tr>
+                <tr>
+                    <td><strong>Checkout + Flash Sale</strong></td>
+                    <td>Redis Lock (30s&ndash;1m TTL)</td>
+                    <td>Checks Inventory first; locks limited-stock items during payment.</td>
+                </tr>
+                <tr>
+                    <td><strong>Payment &amp; Order</strong></td>
+                    <td>Payment DB + Kafka + Order DB (MySQL)</td>
+                    <td>Kafka decouples Payment DB, Inventory decrement, Order DB, &amp; Notification for idempotency/consistency.</td>
+                </tr>
+                <tr>
+                    <td><strong>Inventory Svc</strong></td>
+                    <td>PostgreSQL (idx <code>productId</code>) + Redis</td>
+                    <td>Single source of truth for <code>qty</code>; Write-Through / CDC invalidates Redis &amp; syncs to MongoDB/ES.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>10 orders/sec</strong> | <strong>10M MAU</strong><br>
+                &bull; Search latency target: <strong>~200 ms</strong><br>
+                &bull; Product image size example: <strong>2 MB</strong> (stored in S3 + CDN)<br>
+                &bull; Checkout pods example: <strong>10 instances</strong> (iPhone flash sale)<br>
+                &bull; Redis Lock TTL: <strong>30 seconds &ndash; 1 minute</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>Partital Info</code>, <code>catagory</code>, <code>should should</code><br>
+                &bull; Cart <code>Price</code> note: Board schema lists <code>Price</code> in Cart, but transcript warns to fetch live price from Product DB.<br>
+                &bull; Captions: <code>CDL</code>=CDN, <code>IDM potency</code>=Idempotency, <code>shakeout</code>=Checkout, <code>radius</code>=Redis.<br>
+                &bull; <strong>Added explanation:</strong> Atomic Redis <code>SET NX EX</code> / <code>DECRBY</code> for multi-unit flash sales.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 3 &bull; E-Commerce Platform (Amazon / Flipkart) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

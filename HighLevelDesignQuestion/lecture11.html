@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 11: Ride-Sharing Application (Uber / Ola / Rapido / Lyft)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture10.html">Prev: Collaborative Editor</a>
+            &nbsp;|&nbsp;
+            <span>HLD 11 &mdash; Ride-Sharing App (Uber / Ola)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture12.html">Next: Stock Broker (Zerodha) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Ride-Sharing Service (Uber / Ola / Rapido / Lyft)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 11 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture11.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Ride-Sharing Service?</strong> An online platform where riders request and book rides, and nearby drivers accept, pick up, and drop off riders. <em>Prerequisite:</em> Proximity Search (covered in Lecture 7).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (7)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+                    <li>Riders get a <strong>fare estimation</strong> (start &rarr; destination) for <strong>different categories</strong> (bike, car, SUV).</li>
+                    <li>Riders <strong>request a ride</strong> based on estimated fare.</li>
+                    <li>Riders are <strong>matched with a nearby available driver</strong>.</li>
+                    <li>Drivers can <strong>accept/decline</strong> and navigate to pickup/drop-off.</li>
+                    <li><strong>Real-time tracking</strong> of driver &amp; rider.</li>
+                    <li>Post-trip <strong>rating</strong> (driver &amp; rider rate each other).</li>
+                    <li>Riders make the <strong>payment</strong>.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12px; line-height:17px;">
+                    <li><strong>Scale:</strong> <strong>Millions of users and drivers</strong>.</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <ul>
+                            <li><strong>Availability &gt; Consistency (User):</strong> App must stay up for booking.</li>
+                            <li><strong>Consistency &gt;&gt; Availability (Driver):</strong> Strong consistency in ride matching so <strong>no driver is assigned multiple rides simultaneously</strong>!</li>
+                        </ul>
+                    </li>
+                    <li><strong>Latency:</strong> Driver assigned in <strong>&lt; 1 min</strong> (else fail/timeout, don't load forever).</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:12.5px;">
+            <span>1. <code>Rider</code></span>
+            <span>2. <code>Driver</code></span>
+            <span>3. <code>Location</code></span>
+            <span>4. <code>Fare</code></span>
+            <span>5. <code>Ride / Trip</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3 &mdash; User &amp; Driver Endpoints)</h2>
+        <div class="two-col" style="font-size:11.2px; line-height:16px;">
+            <div class="box">
+                <strong style="color:#8c1c1c;">User APIs:</strong><br>
+                1. <code>GET: /v1/api/fare?pickupLat=..&amp;pickupLng=..&amp;dropLat=..&amp;dropLng=..</code> &rarr; <code>List&lt;Fare&gt;</code> with <code>requestId, vehicleType, estimatedFare</code><br>
+                2. <code>POST: /v1/api/rides/request {requestId}</code> &rarr; returns <code>rideId</code> + driver details<br>
+                3. <code>GET: /v1/api/rides/history</code><br>
+                4. <code>POST: /v1/api/rides/{rideId}/cancel</code><br>
+                5. <code>POST: /v1/api/rides/{rideId}/ratings</code>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Driver APIs:</strong><br>
+                1. <code>WS: /v1/drivers/location {lat, Long}</code> &mdash; real-time WebSocket GPS update<br>
+                2. <code>POST: /v1/api/rides {requestId, accept/deny}</code> &rarr; returns <code>rideId</code><br>
+                3. <code>POST: /v1/api/ride/{ride_id}/start</code><br>
+                4. <code>POST: /v1/api/ride/{ride_id}/end</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 11 &bull; Ride-Sharing Service (Uber / Ola)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 245" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a11h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <!-- Users & Drivers -->
+                <rect x="14" y="24" width="52" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="50" width="52" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="76" width="52" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="40" y="112" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/client</text>
+
+                <rect x="14" y="132" width="52" height="20" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <rect x="14" y="158" width="52" height="20" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="40" y="194" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">drivers</text>
+
+                <line x1="66" y1="34" x2="112" y2="62" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="66" y1="60" x2="112" y2="74" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="66" y1="86" x2="112" y2="86" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="66" y1="142" x2="112" y2="108" stroke="#2f6b3a" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="66" y1="168" x2="112" y2="120" stroke="#2f6b3a" stroke-width="1.2" marker-end="url(#a11h)"/>
+
+                <rect x="116" y="28" width="96" height="122" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="164" y="52" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + API Gateway</text>
+                <text x="122" y="70" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="122" y="81" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="122" y="92" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Routing</text>
+                <text x="122" y="103" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Round Robin</text>
+
+                <rect x="108" y="182" width="112" height="26" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="164" y="199" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Notification Svc</text>
+                <text x="164" y="222" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a" text-anchor="middle">FCM (Firebase) / APN (Apple)</text>
+                <line x1="278" y1="88" x2="216" y2="180" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="108" y1="186" x2="68" y2="68" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="108" y1="190" x2="68" y2="142" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="108" y1="196" x2="68" y2="168" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11h)"/>
+
+                <!-- 5 Services -->
+                <line x1="212" y1="54" x2="274" y2="38" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="212" y1="76" x2="274" y2="82" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="212" y1="98" x2="274" y2="126" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="212" y1="120" x2="274" y2="170" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+                <line x1="212" y1="140" x2="274" y2="214" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a11h)"/>
+
+                <rect x="278" y="22" width="114" height="30" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="335" y="36" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Ride Svc</text>
+                <text x="335" y="47" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a" text-anchor="middle">- fare calculation</text>
+
+                <rect x="424" y="6" width="118" height="26" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="483" y="18" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Location Map Svc</text>
+                <text x="483" y="28" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a" text-anchor="middle">(Gmap, apple map)</text>
+                <line x1="392" y1="30" x2="422" y2="22" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+
+                <rect x="278" y="68" width="114" height="28" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="335" y="86" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Driver Matching Svc</text>
+
+                <rect x="278" y="112" width="114" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="335" y="129" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Rating Svc</text>
+
+                <rect x="278" y="156" width="114" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="335" y="173" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment</text>
+
+                <rect x="278" y="200" width="114" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="335" y="218" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Location Update Svc</text>
+
+                <!-- DBs -->
+                <ellipse cx="484" cy="68" rx="40" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="484" y="72" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Drivers</text>
+
+                <ellipse cx="484" cy="112" rx="40" ry="17" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="484" y="116" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Ride</text>
+
+                <ellipse cx="484" cy="156" rx="40" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="484" y="160" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Rating</text>
+
+                <ellipse cx="484" cy="200" rx="40" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="484" y="204" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment</text>
+
+                <line x1="392" y1="80" x2="442" y2="70" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="392" y1="86" x2="442" y2="108" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="392" y1="125" x2="442" y2="152" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="392" y1="169" x2="442" y2="196" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+                <line x1="392" y1="212" x2="466" y2="86" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11h)"/>
+            </svg>
+        </div>
+
+        <h2 class="section">5. LLD Part A &mdash; Fare, Surge Pricing, Rating &amp; Ride DBs</h2>
+        <ul>
+            <li><strong>Fare &amp; Surge Pricing:</strong> <code>Ride Svc</code> calls <strong>Location Map Svc</strong> (Google/Apple Maps) for distance &amp; ETA, multiplies by <code>Rate/Fare</code> DB (e.g., <code>Bike = Rs 20/km, waiting: Rs 1/min; Car = Rs 60/km</code>), then multiplies by a <strong>Surge multiplier</strong> (<code>1.3x, 1.5x, 2x, 3x</code>) computed by <strong>Surge Calculator Svc</strong> from <code>Ride Request DB</code>!</li>
+            <li><strong>Why Store Both <code>Estimated Fare</code> and <code>Ride</code> (Postgres)?</strong> Traffic or route changes can make actual fare differ from estimated fare &mdash; storing both lets us verify disputes/refunds!</li>
+            <li><strong>Rating &amp; Aggregator Svc:</strong> <code>Rating (postgres)</code> stores granular ratings <code>(senderId, receiverId, rating, timestamp, rideId)</code>. <strong>Aggregator Svc</strong> computes the average and updates <code>Driver.rating</code>.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 11 &bull; Ride-Sharing Service (Uber / Ola)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Real-Time Location, Top-5 Geohash &amp; ZooKeeper Lock</h2>
+
+        <h3 class="subsection">1. Real-Time GPS Ingestion (WebSocket + Redis + Kafka)</h3>
+        <ul>
+            <li>Drivers &amp; users send GPS every <strong>5&ndash;10s</strong> &rarr; dedicated <strong>Websocket Gateway</strong> (Auth + Session Stickiness) &rarr; <strong>Location Update Svc</strong>:
+                <ol>
+                    <li>Updates active-duty drivers in <strong>Redis</strong> (<code>All active drivers with status with TTL</code>) &mdash; avoids overloading Postgres with billions of GPS writes!</li>
+                    <li>Streams active-trip GPS (<code>driver1..driver5</code>) to <strong>Kafka &rarr; Trip Update Consumer &rarr; Location (Postgres)</strong> (<code>driverId/userId, latitude, longitude, modifiedTS</code>) to persist the exact route taken (for fare-dispute/refund checks).</li>
+                </ol>
+            </li>
+        </ul>
+
+        <h3 class="subsection">2. Driver Matching (Geohash Top-K=5) + ZooKeeper Ephemeral Lock</h3>
+        <ul>
+            <li><strong>Why K = 5?</strong> SLA is <strong>&lt; 1 min</strong>. Each driver gets a <strong>10s</strong> window to accept/deny. <code>5 &times; 10s = 50s</code> (+ network travel &asymp; 60s), so we only ping the top 5 nearby idle drivers!</li>
+            <li><strong>Preventing Double-Assignment (ZooKeeper Lock):</strong> Two riders at the same pickup spot could match the same idle driver simultaneously! Before pinging a driver, <code>Driver Matching Svc</code> creates an <strong>ephemeral node</strong> in <strong>ZooKeeper</strong> under <code>Driver Lock</code> (<code>/driverId: 001</code>):</li>
+        </ul>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 680 125" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="150" y="16" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Zookeeper Ephemeral Node Lock</text>
+                <rect x="104" y="24" width="92" height="24" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="150" y="40" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Driver Lock</text>
+
+                <line x1="126" y1="48" x2="62" y2="74" stroke="#1e3a5f" stroke-width="1.3"/>
+                <line x1="150" y1="48" x2="150" y2="74" stroke="#1e3a5f" stroke-width="1.3"/>
+                <line x1="174" y1="48" x2="238" y2="74" stroke="#1e3a5f" stroke-width="1.3"/>
+
+                <ellipse cx="62" cy="90" rx="44" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="62" y="94" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">driverId: 001</text>
+
+                <ellipse cx="150" cy="90" rx="44" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="150" y="94" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">driverId: 002</text>
+
+                <ellipse cx="238" cy="90" rx="44" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="238" y="94" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">driverId: 003</text>
+                <text x="62" y="118" font-family="Kalam, cursive" font-size="9.5" fill="#4a5f7a" text-anchor="middle">ephemeral node</text>
+
+                <text x="304" y="34" font-family="Kalam, cursive" font-size="11.5" fill="#1e3a5f">&bull; 2nd server gets <strong><code>NodeExistsException</code></strong> &rarr; waits (watcher) or tries next driver.</text>
+                <text x="304" y="56" font-family="Kalam, cursive" font-size="11.5" fill="#1e3a5f">&bull; Released manually after <strong>10s</strong> if no response / deny.</text>
+                <text x="304" y="78" font-family="Kalam, cursive" font-size="11.5" fill="#2f6b3a">&bull; <strong>Auto-recovery:</strong> If matching server crashes, session timeout drops the</text>
+                <text x="314" y="96" font-family="Kalam, cursive" font-size="11.5" fill="#2f6b3a">ephemeral node automatically &mdash; zero deadlocks!</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">3. Complete Database Schemas (All 5 Postgres Tables)</h3>
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:10.5px; line-height:14.5px;">
+            <div class="box" style="padding:6px 8px;">
+                <strong style="color:#2f6b3a;">Estimated Fare (postgres)</strong><br>
+                - <code>requestId</code>, <code>pickupLat</code>, <code>pickupLong</code><br>
+                - <code>dropLat</code>, <code>dropLong</code>, <code>fare</code>, <code>currency</code><br>
+                - <code>timestamp</code>, <code>vehicleType</code>, <code>userId</code>, <code>..metadata</code><br><br>
+                <strong style="color:#2f6b3a;">Ride (postgres)</strong><br>
+                - <code>rideId</code>, <code>userId</code>, <code>driverId</code>, <code>sourceLoc</code><br>
+                - <code>destinationLoc</code>, <code>status</code>, <code>..metadata</code>
+            </div>
+            <div class="box" style="padding:6px 8px;">
+                <strong style="color:#2f6b3a;">Driver (postgres)</strong><br>
+                - <code>driverId</code>, <code>name</code> (<code>nane</code> on board), <code>vehicleInfo</code><br>
+                - <code>rating</code>, <code>mobileNum</code>, <code>status (IDLE,DRIVING..)</code>, <code>..metadata</code><br><br>
+                <strong style="color:#2f6b3a;">Location (postgres)</strong> &amp; <strong style="color:#2f6b3a;">Rating (postgres)</strong><br>
+                - <code>Location:</code> <code>driverId/userId, latitude, longitude, modifiedTS</code><br>
+                - <code>Rating:</code> <code>senderId, receiverId, rating, timestamp, rideId</code>
+            </div>
+        </div>
+
+        <div class="callout" style="padding:6px 10px; margin-top:6px; font-size:11.5px; line-height:16px;">
+            <strong>Zookeeper Lock Rules (Exact Whiteboard Notes):</strong><br>
+            &bull; When Driver Matching Svc wants to create a lock, it creates an <strong>ephemeral node</strong>; if successful, it got the lock. If it gets <strong><code>NodeExistsException</code></strong>, driver is already under lock &rarr; either <strong>wait (watcher)</strong> or try after some time.<br>
+            &bull; Once lock is released, server must <strong>delete the ephemeral node manually</strong>, or ZooKeeper will <strong>automatically delete it</strong> if the server gets session timeout / disconnected / dies.
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 11 &bull; Ride-Sharing Service (Uber / Ola)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">7. Complete Whiteboard Diagram (5. Low Level / Deep Dive)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 490" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a11d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients & Drivers -->
+                <rect x="10" y="106" width="40" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="10" y="128" width="40" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="10" y="150" width="40" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="30" y="180" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/client</text>
+
+                <rect x="10" y="200" width="40" height="16" rx="3" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.2"/>
+                <rect x="10" y="222" width="40" height="16" rx="3" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.2"/>
+                <text x="30" y="252" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">drivers</text>
+
+                <!-- LB + API Gateway & Notification & Websocket Gateway -->
+                <rect x="108" y="90" width="76" height="118" rx="7" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="146" y="114" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + API</text>
+                <text x="146" y="126" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Gateway</text>
+                <text x="113" y="144" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="113" y="154" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="113" y="164" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">- Routing</text>
+                <text x="113" y="174" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">- Distribute RR</text>
+
+                <rect x="108" y="242" width="76" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="146" y="258" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Notification Svc</text>
+                <text x="146" y="278" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a" text-anchor="middle">FCM / APN</text>
+
+                <rect x="108" y="320" width="76" height="74" rx="7" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="146" y="340" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Websocket</text>
+                <text x="146" y="352" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Gateway</text>
+                <text x="113" y="368" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="113" y="378" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">- Stickiness</text>
+
+                <!-- Arrows from Users & Drivers to LB, Notification, and Websocket Gateway -->
+                <line x1="50" y1="114" x2="104" y2="122" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="136" x2="104" y2="136" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="158" x2="104" y2="150" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="208" x2="104" y2="174" stroke="#2f6b3a" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="230" x2="104" y2="190" stroke="#2f6b3a" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <!-- Notification Svc -> both users & drivers -->
+                <line x1="108" y1="248" x2="52" y2="144" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="108" y1="254" x2="52" y2="214" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="108" y1="260" x2="52" y2="234" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <!-- Both users & drivers -> Websocket Gateway -->
+                <line x1="50" y1="162" x2="104" y2="334" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="216" x2="104" y2="352" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="50" y1="238" x2="104" y2="372" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="52" y="328" font-family="Courier New, monospace" font-size="6.8" fill="#8c1c1c">update loc 5/10s</text>
+
+                <!-- Surge + Location Map + Ride Request DB + Rate/Fare -->
+                <rect x="234" y="18" width="90" height="24" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="279" y="34" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Location Map Svc</text>
+
+                <rect x="336" y="8" width="76" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="374" y="23" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Surge Calc Svc</text>
+
+                <ellipse cx="458" cy="24" rx="34" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="458" y="28" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Ride Req DB</text>
+                <line x1="412" y1="18" x2="424" y2="21" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a11d)"/>
+
+                <!-- Ride Svc, Rating Svc, Payment Svc, Driver Matching Svc -->
+                <rect x="224" y="64" width="84" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="266" y="81" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Ride Svc</text>
+                <line x1="184" y1="118" x2="222" y2="82" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="266" y1="64" x2="274" y2="44" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a11d)"/>
+                <line x1="290" y1="64" x2="352" y2="32" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a11d)"/>
+                <line x1="308" y1="68" x2="428" y2="34" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a11d)"/>
+
+                <ellipse cx="458" cy="64" rx="34" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="458" y="68" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Rate/Fare</text>
+                <text x="498" y="64" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">Bike 20/km, Car 60/km</text>
+                <line x1="308" y1="76" x2="422" y2="66" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a11d)"/>
+
+                <rect x="224" y="102" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="266" y="118" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Rating Svc</text>
+                <line x1="184" y1="138" x2="222" y2="118" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <ellipse cx="458" cy="108" rx="34" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="458" y="112" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Rating</text>
+                <line x1="308" y1="112" x2="422" y2="108" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a11d)"/>
+
+                <rect x="576" y="96" width="68" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="610" y="111" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Aggregator Svc</text>
+                <line x1="576" y1="106" x2="494" y2="108" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <line x1="588" y1="118" x2="488" y2="214" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <rect x="224" y="138" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="266" y="154" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+                <line x1="184" y1="154" x2="222" y2="152" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <!-- Driver Matching Svc + Labels -->
+                <rect x="234" y="180" width="98" height="36" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="283" y="196" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Driver Matching</text>
+                <text x="283" y="208" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Svc (Geohash)</text>
+                <line x1="184" y1="176" x2="232" y2="196" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="208" y="178" font-family="Courier New, monospace" font-size="6.5" fill="#1e3a5f" text-anchor="middle">accept/deny</text>
+
+                <line x1="234" y1="212" x2="186" y2="246" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="226" y="236" font-family="Courier New, monospace" font-size="6.2" fill="#8c1c1c">notify topK + lock</text>
+
+                <!-- Ride DB & Drivers DB -->
+                <ellipse cx="458" cy="172" rx="34" ry="16" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="458" y="176" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Ride</text>
+                <line x1="332" y1="192" x2="422" y2="176" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="500" y="168" font-family="Courier New, monospace" font-size="6.8" fill="#2f6b3a">Estimated Fare + Ride (Postgres)</text>
+
+                <ellipse cx="458" cy="222" rx="34" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="458" y="226" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Drivers</text>
+                <line x1="332" y1="206" x2="422" y2="220" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="376" y="224" font-family="Courier New, monospace" font-size="6.2" fill="#1e3a5f" text-anchor="middle">fetch details</text>
+                <text x="500" y="226" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">Driver + Location (Postgres)</text>
+
+                <!-- Zookeeper + Redis -->
+                <ellipse cx="294" cy="290" rx="38" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="294" y="288" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Zookeeper</text>
+                <text x="294" y="300" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c" text-anchor="middle">Lock:{driverId}</text>
+                <line x1="283" y1="216" x2="290" y2="270" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a11d)"/>
+                <text x="326" y="252" font-family="Courier New, monospace" font-size="6.2" fill="#8c1c1c">del lock 10s</text>
+
+                <ellipse cx="424" cy="290" rx="44" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="424" y="288" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="424" y="300" font-family="Courier New, monospace" font-size="6.5" fill="#8c1c1c" text-anchor="middle">Active drivers + TTL</text>
+                <line x1="316" y1="216" x2="394" y2="274" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+
+                <!-- Location Update Svc (2 arrows from WS GW) -> Redis & Kafka <-> Trip Update Consumer -> Drivers -->
+                <rect x="228" y="348" width="124" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="290" y="362" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Location Update Svc</text>
+                <text x="290" y="373" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a" text-anchor="middle">(websocket server)</text>
+                <line x1="184" y1="346" x2="224" y2="354" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a11d)"/>
+                <line x1="184" y1="376" x2="224" y2="370" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a11d)"/>
+
+                <line x1="320" y1="348" x2="396" y2="306" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="352" y="324" font-family="Courier New, monospace" font-size="6.2" fill="#1e3a5f">update loc</text>
+
+                <line x1="352" y1="364" x2="462" y2="364" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a11d)"/>
+                <text x="406" y="356" font-family="Courier New, monospace" font-size="7" fill="#1e3a5f" text-anchor="middle">driver1..driver5</text>
+
+                <rect x="466" y="350" width="56" height="26" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="494" y="367" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+
+                <line x1="568" y1="326" x2="524" y2="354" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <rect x="568" y="302" width="102" height="26" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="619" y="319" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Trip Update Consumer</text>
+                <line x1="588" y1="302" x2="488" y2="234" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a11d)"/>
+                <text x="619" y="342" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a" text-anchor="middle">persist route &amp; status</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 11 &bull; Ride-Sharing Service (Uber / Ola)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">8. End-to-End Flow &amp; Quick Revision Cheat Sheet</h2>
+        <div class="box" style="font-size:12px; line-height:17.5px;">
+            <strong>Complete Ride Flow:</strong>
+            (1) Rider requests fare &rarr; <code>Ride Svc</code> calls <code>Location Map Svc</code> + <code>Rate/Fare</code> + <code>Surge Calc Svc</code> &rarr; returns <code>requestId</code>.
+            (2) Rider confirms &rarr; <code>Estimated Fare</code> saved &rarr; <code>Driver Matching Svc</code> queries <strong>Redis (Geohash)</strong> for <strong>Top-5</strong> active idle drivers &rarr; acquires <strong>ZooKeeper ephemeral lock</strong> (10s timeout) &rarr; pings via <code>FCM/APN</code>.
+            (3) Driver accepts &rarr; saved in <code>Ride</code> DB; live tracking via <strong>Websocket Gateway</strong> + <strong>Location Update Svc</strong> (Redis for matching, Kafka &rarr; <code>Trip Update Consumer</code> &rarr; Postgres for route history).
+            (4) Trip ends &rarr; <code>Payment Svc</code> + <code>Rating Svc</code> (<code>Aggregator Svc</code> updates <code>Driver.rating</code>).
+        </div>
+
+        <table style="margin-top:8px;">
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component</th>
+                    <th style="width:76%;">Role &amp; Key Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>CAP Theorem Split</strong></td>
+                    <td><strong>User:</strong> Availability &gt; Consistency &bull; <strong>Driver Matching:</strong> Consistency &gt;&gt; Availability.</td>
+                </tr>
+                <tr>
+                    <td><strong>Geohash + Top K=5</strong></td>
+                    <td>5&ndash;10 km radius on Redis; <code>5 &times; 10s = 50s</code> meets the <strong>&lt; 1 min</strong> assignment SLA.</td>
+                </tr>
+                <tr>
+                    <td><strong>ZooKeeper Driver Lock</strong></td>
+                    <td>Ephemeral node per <code>driverId</code> prevents double-assignment; auto-deletes if server crashes.</td>
+                </tr>
+                <tr>
+                    <td><strong>Redis + Kafka Split</strong></td>
+                    <td>Redis holds active idle drivers (fast matching); Kafka logs on-trip routes to Postgres for refunds.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:8px;">
+            <div class="box" style="font-size:12px; line-height:19px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Bike: <strong>Rs 20/km</strong> (+ Rs 1/min waiting) | Car: <strong>Rs 60/km</strong><br>
+                &bull; SLA: <strong>&lt; 1 min</strong> | Top K: <strong>5</strong> drivers | Driver timeout: <strong>10s</strong><br>
+                &bull; GPS ping: every <strong>5&ndash;10s</strong> | Radius: <strong>5&ndash;10 km</strong>
+            </div>
+            <div class="box" style="font-size:12px; line-height:19px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board annotation mentions <em>&ldquo;put that lock in redis (10s)&rdquo;</em> while diagram/bottom box use <strong>ZooKeeper</strong> (either works; lecture deep-dives ZooKeeper!).<br>
+                &bull; Captions: <code>fear</code>=fare, <code>retain DB</code>=rating DB, <code>search price</code>=surge price, <code>Azoukeeper</code>=ZooKeeper, <code>top key</code>=top K.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 11 &bull; Ride-Sharing Service (Uber / Ola) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+</body>
+
+</html>

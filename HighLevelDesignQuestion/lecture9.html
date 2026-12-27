@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 9: Distributed Job Scheduler (Airflow / Temporal / Celery)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture8.html">Prev: Chat App (WhatsApp)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 9 &mdash; Distributed Job Scheduler (Airflow / Temporal)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture10.html">Next: Collaborative Editor (Google Docs) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Distributed Job Scheduler (Airflow / Temporal / Celery)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 9 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture9.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Distributed Job Scheduler?</strong> A program that automatically schedules and executes jobs at specified times or intervals &mdash; used to automate repetitive tasks, run scheduled maintenance, or execute batch processes in near real time.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (3)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17.5px;">
+                    <li>User can <strong>create / schedule a job</strong> (<strong>immediate</strong>, <strong>future</strong>, or <strong>cron</strong>).</li>
+                    <li><strong>Monitor job status</strong> in real time (dashboard: running, success, failed + reason).</li>
+                    <li>Support <strong>update / cancel</strong> of scheduled jobs (even while running!).</li>
+                </ol>
+                <p class="small-note" style="margin:4px 0 0 0;"><strong>Out of Scope:</strong> Job dependencies (<strong>DAG</strong>).</p>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements (4)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17.5px;">
+                    <li><strong>Scale:</strong> <strong>10k jobs/sec</strong> concurrently at peak.</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt; Consistency</strong> (eventual consistency; e.g., a Friday job can take 1&ndash;2s to appear on dashboard).</li>
+                    <li><strong>At-least-once execution:</strong> Every scheduled job should run at least once.</li>
+                    <li><strong>Latency:</strong> Execute jobs within <strong>2s</strong> of scheduled time.</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>Job</code></span>
+            <span>2. <code>Scheduler</code></span>
+            <span>3. <code>Executor</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3 &mdash; 6 Endpoints)</h2>
+        <ol style="font-size:12.2px; line-height:18px;">
+            <li><code>POST /v1/api/jobs</code> &mdash; create/schedule a job (returns <code>jobId</code>).</li>
+            <li><code>GET /v1/api/jobs/{jobId}</code> &mdash; get the job detail/metadata.</li>
+            <li><code>GET /v1/jobs/{jobId}/status</code> &mdash; get current running status.</li>
+            <li><code>PUT /v1/jobs/{jobId}</code> &mdash; update job metadata / schedule.</li>
+            <li><code>POST /v1/jobs/{jobId}/cancel</code> &mdash; cancel a scheduled or running job.</li>
+            <li><code>POST /v1/jobs/{jobId}/runNow</code> &mdash; run job immediately.</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 165" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a9h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="16" y="22" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="50" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="78" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="44" y="120" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients/users</text>
+
+                <line x1="72" y1="33" x2="118" y2="52" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9h)"/>
+                <line x1="72" y1="61" x2="118" y2="61" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9h)"/>
+                <line x1="72" y1="89" x2="118" y2="70" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9h)"/>
+
+                <rect x="122" y="16" width="110" height="94" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="177" y="40" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + API Gateway</text>
+                <text x="130" y="58" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- auth &amp; authz</text>
+                <text x="130" y="70" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- rate limiting</text>
+                <text x="130" y="82" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- routing</text>
+
+                <line x1="232" y1="60" x2="296" y2="60" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a9h)"/>
+                <rect x="300" y="42" width="100" height="36" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="350" y="65" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Job Svc</text>
+
+                <line x1="400" y1="60" x2="472" y2="60" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a9h)"/>
+                <ellipse cx="524" cy="60" rx="46" ry="26" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="524" y="65" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Job DB</text>
+
+                <rect x="466" y="122" width="116" height="30" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="524" y="142" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Job Executor</text>
+
+                <line x1="504" y1="122" x2="504" y2="88" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9h)"/>
+                <text x="414" y="108" font-family="Courier New, monospace" font-size="8" fill="#1e3a5f">- pull jobs to execute</text>
+                <line x1="544" y1="122" x2="544" y2="88" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a9h)"/>
+                <text x="556" y="108" font-family="Courier New, monospace" font-size="8" fill="#8c1c1c">- update job status</text>
+            </svg>
+        </div>
+
+        <h2 class="section">5. LLD Part A &mdash; Split Job Svc, Kafka Write Buffer &amp; Postgres Schemas</h2>
+        <p class="small-note"><em>Note:</em> User onboarding/auth flow is skipped here (covered in Lectures 1&ndash;8). Focus is on the Scheduler &amp; Executor.</p>
+        <ul>
+            <li><strong>Split Read vs Write:</strong> <code>Job Svc</code> handles writes (create/edit/cancel/trigger) &rarr; pushes to <strong>Kafka &rarr; Consumer Svc &rarr; Job DB</strong> so 10k jobs/sec writes don't overwhelm Postgres! <code>Job Search Svc</code> handles reads directly from <code>Job DB</code> (no Elasticsearch needed since we query by <code>jobId</code>, not free text).</li>
+        </ul>
+
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:11px; line-height:16px;">
+            <div class="box">
+                <strong style="color:#2f6b3a;">Jobs (Postgres)</strong><br>
+                - <code>id (index)</code>, <code>name</code>, <code>schedule_type</code><br>
+                - <code>status (paused/scheduled/cancel)</code><br>
+                - <code>schedule_time (partition!)</code><br>
+                - <code>cron_expression</code> (sec min hr day mon...)<br>
+                - <code>payload</code>, <code>retries (3)</code>, <code>..meta</code>
+            </div>
+            <div class="box">
+                <strong style="color:#2f6b3a;">Job_runs (Postgres)</strong><br>
+                - <code>id (auto-inc)</code>, <code>job_id (index)</code><br>
+                - <code>status (index: queued/running/success/failed)</code><br>
+                - <code>start_time</code>, <code>end_time</code>, <code>modified_time (index)</code><br>
+                - <code>executor_id</code>, <code>attempt_number</code>, <code>error_msg</code><br>
+                <span style="font-family:'Kalam', cursive; color:#8c1c1c; font-size:11.5px;">Composite index on <code>(status, modified_time)</code>!</span>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Watcher Service, Sliding Window &amp; Heartbeats</h2>
+        <p>Scanning <code>Job DB</code> every single second is impossible at scale. We introduce a <strong>Watcher Service</strong>:</p>
+        <ol>
+            <li><strong>Sliding Window Poll (every 10&ndash;20s):</strong> Watcher queries <code>Job DB</code> (fast because it's partitioned by <code>schedule_time</code>!) for all jobs scheduled in <strong><code>[now, now + 5 min]</code></strong>, inserts a <code>Queued</code> row in <code>Job_runs</code>, and pushes them to <strong>Kafka (<code>topic: run</code>)</strong>.</li>
+            <li><strong>Stateless Watcher Recovery (Redis <code>last_polled_time</code>):</strong> What if Watcher crashes? It stores <strong><code>last_polled_time</code></strong> in <strong>Redis</strong> so a replacement Watcher knows exactly where to resume scanning!</li>
+            <li><strong>Execution &amp; 10s Heartbeats:</strong> <strong>Job Consumer Svc</strong> pulls from Kafka and dispatches to <strong>Executor Svc</strong> workers (runs Python scripts, Docker images, DB updates). Every <strong>10 seconds</strong>, Executor sends a heartbeat status update via <strong>Kafka &rarr; Consumer Svc &rarr; <code>Job_runs</code></strong> (updating <code>modified_time</code> and <code>executor_id</code>).</li>
+            <li><strong>Detecting Crashed Executors:</strong> If an Executor server dies mid-job, it can't emit a failure event &rarr; job stays <code>running</code> forever! Fix: Watcher also queries <code>Job_runs</code> (via composite index) for rows where <strong><code>status = 'running'</code> AND <code>modified_time &gt; 15s</code> old</strong> &rarr; assumes Executor died and re-queues the job!</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">7. LLD Part C &mdash; Retries, Cancelling Running Jobs &amp; Immediate Runs</h2>
+
+        <h3 class="subsection">1. Failure Handling: <code>retry</code> &amp; <code>dead</code> Kafka Topics</h3>
+        <ul>
+            <li>If a job fails during execution, <code>Executor Svc</code> pushes it back to Kafka on <strong><code>topic: retry</code></strong>.</li>
+            <li><code>Job Consumer Svc</code> picks it up, increments <code>attempt_number</code> in <code>Job_runs</code> (via top Kafka &rarr; Consumer Svc), and re-runs it.</li>
+            <li>Once <code>attempt_number</code> hits max <code>retries</code> (e.g., <strong>3</strong>), it moves to <strong><code>topic: dead</code></strong> (Dead Letter Queue) and is marked <code>failed</code> permanently.</li>
+        </ul>
+
+        <h3 class="subsection">2. Cancelling a Scheduled OR Running Job (Redis + 30s TTL)</h3>
+        <ul>
+            <li><strong>Scheduled (future) job:</strong> <code>Job Svc</code> sends cancel to top Kafka &rarr; <code>Consumer Svc</code> marks <code>Jobs.status = 'cancel'</code>.</li>
+            <li><strong>Already-Running job:</strong> <code>Job Svc</code> writes <strong><code>job: 1232, request: cancel, TTL: 30s</code></strong> into <strong>Redis</strong>. Every <strong>10s</strong> while running, <code>Executor Svc</code> checks Redis &mdash; if cancel exists, it aborts immediately! (30s TTL prevents dummy cancel keys from bloating Redis.)</li>
+        </ul>
+
+        <h3 class="subsection">3. Immediate Execution (<code>runNow</code>) &amp; The 20s-Watcher-Gap Fix</h3>
+        <ul>
+            <li><strong><code>runNow</code>:</strong> <code>Job Svc</code> bypasses Watcher and pushes the job <strong>directly into Kafka</strong>!</li>
+            <li><strong>20s Gap Race Condition:</strong> If Watcher polls at <code>5:00:00</code> and <code>5:00:20</code>, a job scheduled for <code>5:00:10</code> would be missed today! <strong>Fix:</strong> Any job scheduled within <strong>&lt; 1 minute</strong> also bypasses Watcher and goes straight from <code>Job Svc &rarr; Kafka</code>!</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Whiteboard Diagram (5. Low Level Designing)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 430" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a9d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients + LB -->
+                <rect x="10" y="100" width="42" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="124" width="42" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="148" width="42" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="31" y="182" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients/users</text>
+
+                <line x1="52" y1="109" x2="76" y2="122" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="52" y1="133" x2="76" y2="133" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="52" y1="157" x2="76" y2="144" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+
+                <rect x="80" y="92" width="76" height="86" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="118" y="114" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + API</text>
+                <text x="118" y="126" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Gateway</text>
+                <text x="85" y="144" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- auth, rate limit,</text>
+                <text x="85" y="154" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">  routing</text>
+
+                <!-- Job Svc & Job Search Svc -->
+                <line x1="156" y1="114" x2="188" y2="66" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a9d)"/>
+                <line x1="156" y1="146" width="32" x2="188" y2="146" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a9d)"/>
+
+                <rect x="192" y="46" width="74" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="229" y="63" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Job Svc</text>
+                <text x="229" y="38" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a" text-anchor="middle">submit/edit jobs</text>
+
+                <rect x="192" y="132" width="84" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="234" y="149" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Job Search Svc</text>
+
+                <!-- Top Kafka -> Consumer Svc -> Job DB -->
+                <line x1="266" y1="54" x2="294" y2="42" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a9d)"/>
+                <rect x="298" y="28" width="54" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="325" y="43" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+
+                <line x1="352" y1="39" x2="376" y2="39" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a9d)"/>
+                <rect x="380" y="26" width="80" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="420" y="42" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Consumer Svc</text>
+
+                <line x1="420" y1="50" x2="396" y2="108" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a9d)"/>
+                <text x="420" y="82" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">- write</text>
+
+                <line x1="276" y1="145" x2="342" y2="145" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a9d)"/>
+                <text x="308" y="138" font-family="Courier New, monospace" font-size="7.5" fill="#2f6b3a" text-anchor="middle">- read</text>
+
+                <ellipse cx="386" cy="144" rx="40" ry="26" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <text x="386" y="140" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Job DB</text>
+                <text x="386" y="153" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a" text-anchor="middle">(Postgres)</text>
+
+                <!-- Schemas next to Job DB -->
+                <text x="434" y="114" font-family="Courier New, monospace" font-size="6.8" font-weight="bold" fill="#1e3a5f">Jobs (Postgres)</text>
+                <text x="434" y="123" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">id(idx), name, schedule_type,</text>
+                <text x="434" y="132" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">status, schedule_time(part),</text>
+                <text x="434" y="141" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">cron_expr, payload, retries(3)</text>
+
+                <text x="434" y="158" font-family="Courier New, monospace" font-size="6.8" font-weight="bold" fill="#1e3a5f">Job_runs</text>
+                <text x="434" y="167" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">id, job_id, status, start/end,</text>
+                <text x="434" y="176" font-family="Courier New, monospace" font-size="6.5" fill="#4a5f7a">modified_time, exec_id, attempt</text>
+
+                <!-- Watcher + Redis last_polled_time -->
+                <ellipse cx="192" cy="240" rx="34" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="192" y="244" font-family="Courier New, monospace" font-size="7.2" font-weight="bold" fill="#8c1c1c" text-anchor="middle">last_polled_time</text>
+                <text x="192" y="268" font-family="Kalam, cursive" font-size="9.5" fill="#8c1c1c" text-anchor="middle">Redis</text>
+
+                <rect x="234" y="294" width="84" height="30" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="276" y="314" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">watcher</text>
+                <line x1="256" y1="294" x2="212" y2="256" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a9d)"/>
+
+                <line x1="364" y1="168" x2="286" y2="290" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9d)"/>
+                <text x="302" y="226" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#1e3a5f">- read 20s</text>
+
+                <text x="120" y="346" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- poll every 10/20s: [now, now+5min] &rarr; "Queued"</text>
+                <text x="120" y="357" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c">- fetch status="running" &amp; modified_time &gt; 15s</text>
+
+                <!-- Immediate runNow arrow -->
+                <line x1="234" y1="72" x2="364" y2="290" stroke="#2f6b3a" stroke-width="1.2" stroke-dasharray="4,2" marker-end="url(#a9d)"/>
+                <text x="296" y="246" font-family="Courier New, monospace" font-size="7" fill="#2f6b3a">if immediate, push direct</text>
+
+                <!-- Bottom Kafka + Job Consumer Svc + 5 Executors -->
+                <line x1="318" y1="309" x2="352" y2="309" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a9d)"/>
+                <rect x="356" y="294" width="60" height="30" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="386" y="313" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+                <text x="356" y="338" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">- topic: run</text>
+                <text x="356" y="348" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">- topic: retry</text>
+                <text x="356" y="358" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c">- topic: dead</text>
+
+                <line x1="416" y1="309" x2="446" y2="309" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a9d)"/>
+                <rect x="450" y="294" width="88" height="30" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="494" y="313" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Job Consumer Svc</text>
+
+                <!-- 5 Executors -->
+                <line x1="538" y1="302" x2="574" y2="218" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="538" y1="306" x2="574" y2="256" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="538" y1="310" x2="574" y2="294" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="538" y1="314" x2="574" y2="332" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+                <line x1="538" y1="318" x2="574" y2="370" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a9d)"/>
+
+                <rect x="578" y="204" width="66" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/><text x="611" y="220" font-family="Kalam, cursive" font-size="9" fill="#1e3a5f" text-anchor="middle">Executor Svc</text>
+                <rect x="578" y="242" width="66" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/><text x="611" y="258" font-family="Kalam, cursive" font-size="9" fill="#1e3a5f" text-anchor="middle">Executor Svc</text>
+                <rect x="578" y="280" width="66" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/><text x="611" y="296" font-family="Kalam, cursive" font-size="9" fill="#1e3a5f" text-anchor="middle">Executor Svc</text>
+                <rect x="578" y="318" width="66" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/><text x="611" y="334" font-family="Kalam, cursive" font-size="9" fill="#1e3a5f" text-anchor="middle">Executor Svc</text>
+                <rect x="578" y="356" width="66" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/><text x="611" y="372" font-family="Kalam, cursive" font-size="9" fill="#1e3a5f" text-anchor="middle">Executor Svc</text>
+
+                <!-- Failed retry back to Kafka -->
+                <path d="M 596 204 Q 480 184 396 290" fill="none" stroke="#8c1c1c" stroke-width="1.1" stroke-dasharray="3,2" marker-end="url(#a9d)"/>
+                <text x="500" y="200" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c">failed job back for retry</text>
+
+                <!-- Right Redis (Cancel + 10s Status) -->
+                <ellipse cx="696" cy="240" rx="34" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="696" y="244" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="668" y="274" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c" text-anchor="middle">job:1232, cancel, TTL</text>
+
+                <line x1="644" y1="216" x2="664" y2="232" stroke="#1e3a5f" stroke-width="1"/>
+                <line x1="644" y1="254" x2="664" y2="244" stroke="#1e3a5f" stroke-width="1"/>
+                <line x1="644" y1="292" x2="674" y2="256" stroke="#1e3a5f" stroke-width="1"/>
+
+                <!-- Cancel curve from Job Svc to Redis -->
+                <path d="M 266 52 Q 560 40 696 216" fill="none" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="4,2" marker-end="url(#a9d)"/>
+                <text x="546" y="96" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#8c1c1c">cancel</text>
+
+                <!-- Bottom note: 101.(1-100) + Alternatives -->
+                <text x="410" y="388" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f">101.(1-100)</text>
+                <text x="360" y="408" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Alternative: Redis Sorted Set | Amazon SQS (exact timestamp)</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">9. Senior-Level Follow-Up Questions</h2>
+
+        <div class="callout">
+            <div class="callout-title">Follow-Up #1: The <code>101. (1-100)</code> Kafka FIFO Ordering Problem!</div>
+            <p><strong>Problem:</strong> Watcher pulls jobs <code>1..100</code> (scheduled over the next 5 minutes) and pushes them into Kafka. Now an urgent <strong><code>runNow</code> job (#101)</strong> arrives! Because Kafka is a <strong>FIFO queue</strong>, job <code>101</code> sits at the very end <em>behind</em> jobs <code>1..100</code> and won't run immediately!</p>
+        </div>
+
+        <p><strong>Two Alternatives to Kafka for Exact-Time / Priority Scheduling:</strong></p>
+        <ol>
+            <li><strong>Redis Sorted Set (ZSET):</strong> Automatically sorts every pushed job by its <code>schedule_time</code> score! Even if job #101 arrives last with timestamp <code>now</code>, Redis Sorted Set places it at the front so <code>Job Consumer Svc</code> picks it up immediately.</li>
+            <li><strong>Amazon SQS:</strong> Supports scheduling messages at exact future timestamps out of the box (plug-and-play if on AWS, though interviewers usually prefer non-managed solutions like Redis Sorted Set).</li>
+        </ol>
+
+        <div class="callout green">
+            <div class="callout-title">Follow-Up #2: How Does a User See Failure Logs?</div>
+            <p>Each <code>Executor Svc</code> streams execution logs to a centralized <strong>Logging Service</strong> and stores the <strong>log URL</strong> in <code>Job_runs.error_msg</code> so users can inspect exact failure reasons on the dashboard.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">10. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component / Mechanism</th>
+                    <th style="width:76%;">Role &amp; Key Detail</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Job Svc + Kafka + Consumer</strong></td>
+                    <td>Buffers <strong>10k jobs/sec</strong> writes to <code>Job DB (Postgres)</code>; <code>Job Search Svc</code> reads directly.</td>
+                </tr>
+                <tr>
+                    <td><strong>Postgres Partition + Index</strong></td>
+                    <td><code>Jobs</code> partitioned by <code>schedule_time</code>, indexed by <code>id</code>; <code>Job_runs</code> has composite index <code>(status, modified_time)</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Watcher + Redis</strong></td>
+                    <td>Polls every <strong>10&ndash;20s</strong> for <code>[now, now+5min]</code> &rarr; <code>Queued</code>; stores <code>last_polled_time</code> in Redis for stateless recovery.</td>
+                </tr>
+                <tr>
+                    <td><strong>Dead Executor Detection</strong></td>
+                    <td>Executor heartbeats every <strong>10s</strong>; Watcher re-queues <code>running</code> jobs with <code>modified_time &gt; 15s</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Retries &amp; Cancel</strong></td>
+                    <td>Kafka topics: <code>run</code>, <code>retry</code> (up to 3), <code>dead</code>. Running job cancel: <strong>Redis (30s TTL)</strong> checked every 10s.</td>
+                </tr>
+                <tr>
+                    <td><strong>Immediate / &lt;1 min Jobs</strong></td>
+                    <td><code>runNow</code> &amp; jobs within <strong>1 min</strong> bypass Watcher directly to Kafka (or <strong>Redis Sorted Set</strong> to avoid FIFO lag).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:10px;">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>10k jobs/sec</strong> | Latency: <strong>&lt; 2s</strong> of scheduled time<br>
+                &bull; Watcher poll: <strong>10&ndash;20s</strong> | Window: <strong>5 min</strong> | Gap bypass: <strong>&lt; 1 min</strong><br>
+                &bull; Executor heartbeat: <strong>10s</strong> | Dead threshold: <strong>&gt; 15s</strong><br>
+                &bull; Max retries: <strong>3</strong> | Cancel Redis TTL: <strong>30s</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>retires (3)</code> = retries, <code>dependence in job (DAG)</code>, APIs 1&ndash;2 use <code>/v1/api/jobs</code> while 3&ndash;6 use <code>/v1/jobs</code>.<br>
+                &bull; Captions: <code>deck things</code> = DAG, <code>ceued/skewed</code> = queued, <code>date Q</code> = dead queue, <code>Scafka</code> = Kafka, <code>pos</code> = Postgres.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 9 &bull; Distributed Job Scheduler &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

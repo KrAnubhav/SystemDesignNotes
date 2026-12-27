@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 7: Design Proximity Search (Quad Tree vs Geohash vs PostGIS vs Elasticsearch)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture6.html">Prev: Food Delivery (Zomato)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 7 &mdash; Proximity Search (Quad Tree vs Geohash vs PostGIS vs ES)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture8.html">Next: Chat App (WhatsApp) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Proximity Search (Quad Tree vs Geohash vs PostGIS vs ES)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 7 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture7.txt</code> + Custom Diagrams</div>
+
+        <p><strong>Why Learn Proximity Search?</strong> You won't be asked <em>&ldquo;Design Proximity Search&rdquo;</em> as a standalone interview question. Instead, it is a core building block inside <strong>Airbnb/Booking.com</strong> (nearby hotels), <strong>Zomato/Swiggy</strong> (nearby restaurants), and <strong>Uber/Ola</strong> (nearby drivers).</p>
+        <p>The <strong>4 major approaches</strong> are: <strong>1) Quad Tree</strong>, <strong>2) Geohash</strong>, <strong>3) PostgreSQL + PostGIS</strong>, and <strong>4) Elasticsearch</strong>.</p>
+
+        <h2 class="section">1. Approach 1: Quad Tree (Why You Should Avoid It!)</h2>
+        <p>Just like a binary tree has 2 children, a <strong>Quad Tree</strong> has <strong>4 children</strong> per parent node. We divide the entire world map into <strong>4 quadrants</strong>, then recursively subdivide each quadrant into 4 smaller quadrants until a leaf node holds 1&ndash;2 nearby restaurants/hotels (creating a tree thousands of levels deep).</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 185" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Left: World Map 4-way split -->
+                <rect x="16" y="14" width="180" height="140" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <line x1="106" y1="14" x2="106" y2="154" stroke="#1e3a5f" stroke-width="1.5"/>
+                <line x1="16" y1="84" x2="196" y2="84" stroke="#1e3a5f" stroke-width="1.5"/>
+                <!-- NW subdivided -->
+                <line x1="61" y1="14" x2="61" y2="84" stroke="#8c1c1c" stroke-width="1.3"/>
+                <line x1="16" y1="49" x2="106" y2="49" stroke="#8c1c1c" stroke-width="1.3"/>
+                <!-- Sub-sub in NW -->
+                <line x1="38" y1="14" x2="38" y2="49" stroke="#2f6b3a" stroke-width="1" stroke-dasharray="3,2"/>
+                <line x1="16" y1="31" x2="61" y2="31" stroke="#2f6b3a" stroke-width="1" stroke-dasharray="3,2"/>
+                <circle cx="28" cy="24" r="2.5" fill="#8c1c1c"/>
+                <circle cx="48" cy="22" r="2.5" fill="#8c1c1c"/>
+                <text x="106" y="172" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">World Map &rarr; Recursive 4-Splits</text>
+
+                <!-- Right: Unbalanced Quad Tree -->
+                <circle cx="450" cy="22" r="11" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="450" y="26" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Root</text>
+
+                <line x1="440" y1="30" x2="310" y2="62" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="446" y1="32" x2="400" y2="62" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="454" y1="32" x2="500" y2="62" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="460" y1="30" x2="590" y2="62" stroke="#1e3a5f" stroke-width="1.4"/>
+
+                <circle cx="310" cy="70" r="10" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <circle cx="400" cy="70" r="10" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <circle cx="500" cy="70" r="10" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <circle cx="590" cy="70" r="10" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="400" y="92" font-family="Courier New, monospace" font-size="8" fill="#4a5f7a" text-anchor="middle">Ocean (0)</text>
+                <text x="500" y="92" font-family="Courier New, monospace" font-size="8" fill="#4a5f7a" text-anchor="middle">Greenland (0)</text>
+                <text x="590" y="92" font-family="Courier New, monospace" font-size="8" fill="#4a5f7a" text-anchor="middle">Antarctica (0)</text>
+
+                <!-- Dense city keeps splitting -->
+                <line x1="302" y1="78" x2="255" y2="110" stroke="#8c1c1c" stroke-width="1.3"/>
+                <line x1="308" y1="80" x2="295" y2="110" stroke="#8c1c1c" stroke-width="1.3"/>
+                <line x1="313" y1="80" x2="335" y2="110" stroke="#8c1c1c" stroke-width="1.3"/>
+                <line x1="318" y1="78" x2="375" y2="110" stroke="#8c1c1c" stroke-width="1.3"/>
+
+                <circle cx="255" cy="118" r="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <circle cx="295" cy="118" r="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <circle cx="335" cy="118" r="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <circle cx="375" cy="118" r="8" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="255" y="142" font-family="Courier New, monospace" font-size="8.5" fill="#8c1c1c" text-anchor="middle">1000s of levels (Dense City!)</text>
+                <text x="460" y="172" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Result: Highly Unbalanced Quad Tree!</text>
+            </svg>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">4 Major Drawbacks of Quad Tree in Production</div>
+            <ol style="font-size:12.2px; line-height:17.5px;">
+                <li><strong>Non-uniform data &rarr; Unbalanced tree:</strong> Oceans, Greenland, and Antarctica have 0 restaurants (leaf stops at level 1), while dense cities subdivide into thousands of levels!</li>
+                <li><strong>Slow Parent-Backtracking Search:</strong> If a user stands in an empty quadrant and searches a <strong>5 km radius</strong>, you must backtrack up to the parent, check all 4 siblings (e.g., 2 restaurants, 0, 0), then backtrack again to the grandparent and iterate its children!</li>
+                <li><strong>In-memory Data Structure (Not a DB):</strong> Millions of listings require huge RAM, plus rebuilding the tree whenever a new restaurant is added (like an AVL/BST).</li>
+                <li><strong>Multiple Replicas Needed:</strong> You must maintain at least <strong>2&ndash;3 copies</strong> (a <strong>Read copy</strong> for searches + a <strong>Write copy</strong> for updates). <em>Tip:</em> If you want a tree, an <strong>R-Tree</strong> improves neighbor lookups, but still avoid Quad Tree in interviews!</li>
+            </ol>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 7 &bull; Proximity Search</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">2. Approach 2: Geohash (Best for Pure Location / Drivers!)</h2>
+        <p><strong>How Geohash Works:</strong> Just like a Quad Tree, we divide the world map into 4 quadrants (<code>0, 1, 2, 3</code>), then subdivide each into <code>00, 01, 02, 03</code>, then <code>0000..0003</code>, and so on. Because this numeric integer grows huge, we encode it into a compact string (transcript says <strong>Base64</strong>; <em>Added note: standard Geohash uses Base32</em>).</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 165" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Grid 0,1,2,3 -->
+                <rect x="16" y="14" width="150" height="120" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <line x1="91" y1="14" x2="91" y2="134" stroke="#1e3a5f" stroke-width="1.5"/>
+                <line x1="16" y1="74" x2="166" y2="74" stroke="#1e3a5f" stroke-width="1.5"/>
+                <!-- Subgrid in 0 -->
+                <line x1="53" y1="14" x2="53" y2="74" stroke="#8c1c1c" stroke-width="1.1"/>
+                <line x1="16" y1="44" x2="91" y2="44" stroke="#8c1c1c" stroke-width="1.1"/>
+                <text x="34" y="32" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">00</text>
+                <text x="72" y="32" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">01</text>
+                <text x="34" y="62" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">02</text>
+                <text x="72" y="62" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">03</text>
+
+                <text x="128" y="48" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">1 (NE)</text>
+                <text x="53" y="108" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">2 (SW)</text>
+                <text x="128" y="108" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">3 (SE)</text>
+                <text x="91" y="152" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Hierarchical Grid IDs</text>
+
+                <!-- Bangalore Drill-Down -->
+                <rect x="200" y="16" width="484" height="128" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="442" y="36" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Bangalore Drill-Down Example (World &rarr; 100m Store)</text>
+                <text x="214" y="58" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">World &rarr; <strong>T</strong> (India) &rarr; <strong>D</strong> (Bangalore) &rarr; <strong>R</strong> &rarr; <strong>1</strong> (Electronic City)</text>
+                <text x="214" y="78" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">&rarr; <strong>W</strong> (Koramangala) &rarr; <strong>K</strong> &rarr; <strong>9</strong> (Passport Office) &rarr; <strong>4</strong> (McDonald's)</text>
+                <text x="214" y="102" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">McDonald's Geohash: tdr1wk94...  |  Zudio (~100m away): tdr1wk95...</text>
+                <text x="214" y="124" font-family="Kalam, cursive" font-size="11.5" fill="#2f6b3a">Notice: Nearby places share the SAME prefix! Only the last character/bit changes!</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Geohash Precision Levels &amp; SQL Prefix Query</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:19px;">
+                <strong style="color:#8c1c1c;">Precision Length &harr; Radius:</strong><br>
+                &bull; <strong>Level 5</strong> (5 chars): <strong>~5 km</strong> radius<br>
+                &bull; <strong>Level 6</strong> (6 chars): <strong>~500 m</strong> radius<br>
+                &bull; <strong>Level 9</strong> (9 chars): <strong>~5 m</strong> pinpoint!<br>
+                <span class="small-note">Pre-built libraries convert <code>(lat, long)</code> &rarr; <code>geohash</code> on onboarding.</span>
+            </div>
+            <div class="box" style="font-family:'Courier New', monospace; font-size:11.5px; line-height:18px;">
+                <strong style="color:#1e3a5f; font-family:'Kalam', cursive; font-size:12.5px;">Table &amp; Neighbor Query (No Tree Backtracking!):</strong><br>
+                Schema: <code>(id, name, lat, long, geohash)</code><br>
+                <code>SELECT * FROM restaurant</code><br>
+                <code>WHERE geohash LIKE 'tdr1wk9%';</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 7 &bull; Proximity Search</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">3. Approach 3: PostgreSQL + PostGIS (GIS Extension)</h2>
+        <p>Install the <strong>PostGIS (GIS) extension</strong> on PostgreSQL and the database handles geospatial indexing and radius math natively!</p>
+        <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:19px;">
+            <strong style="color:#8c1c1c;">Insert (with <code>ST_GeogFromText</code> / geo-from-text):</strong><br>
+            <code>INSERT INTO restaurant (name, location) VALUES ('McD', ST_GeogFromText('POINT(long lat)'));</code><br><br>
+            <strong style="color:#2f6b3a;">Search within 5 km (with <code>ST_DWithin</code>):</strong><br>
+            <code>SELECT * FROM restaurant WHERE ST_DWithin(location, ST_MakePoint(user_long, user_lat), 5000);</code>
+        </div>
+        <ul>
+            <li><strong>Need Text Search Too?</strong> Install PostgreSQL's <strong><code>fuzzystrmatch</code></strong> (fuzzy string match) extension alongside <strong>PostGIS</strong> &rarr; now PostgreSQL can do <em>both</em> proximity + fuzzy text search!</li>
+        </ul>
+
+        <h2 class="section">4. Approach 4: Elasticsearch (Plug &amp; Play!)</h2>
+        <ul>
+            <li><strong>Out-of-the-box Geo + Text Search:</strong> No extra extensions needed! Elasticsearch comes with built-in geospatial indexing (uses Geohash/geo-points internally) <strong>AND</strong> is the gold standard for fuzzy/full-text search.</li>
+        </ul>
+
+        <h2 class="section" id="cheatsheet">5. Which One Should You Choose? (Comparison &amp; Cheat Sheet)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Approach</th>
+                    <th style="width:26%;">Text + Geo?</th>
+                    <th style="width:26%;">Storage / Maintenance</th>
+                    <th style="width:28%;">When to Use in Interview</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>1. Quad Tree</strong></td>
+                    <td>Geo only (no text)</td>
+                    <td>In-memory RAM, unbalanced, 2&ndash;3 replicas</td>
+                    <td><strong>Avoid!</strong> Hard to maintain &amp; slow neighbor backtracking.</td>
+                </tr>
+                <tr>
+                    <td><strong>2. Geohash</strong></td>
+                    <td>Geo only (no text)</td>
+                    <td>Simple string column + prefix index</td>
+                    <td><strong>Best for pure location</strong> (e.g., <strong>Uber / Ola / Rapido</strong> nearby drivers!).</td>
+                </tr>
+                <tr>
+                    <td><strong>3. Postgres + PostGIS</strong></td>
+                    <td>Yes (add <code>fuzzystrmatch</code>)</td>
+                    <td>Relational DB + extensions</td>
+                    <td>Great if you already use Postgres and want geo + fuzzy text.</td>
+                </tr>
+                <tr>
+                    <td><strong>4. Elasticsearch</strong></td>
+                    <td><strong>Yes (built-in!)</strong></td>
+                    <td>Sync via CDC</td>
+                    <td><strong>Best for Zomato / Airbnb</strong> (location + name/menu search!).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="callout green">
+            <div class="callout-title">Transcript Corrections &amp; Added Explanations</div>
+            <p style="font-size:12px;">&bull; <strong>Captions:</strong> <code>art tree</code> = <strong>R-Tree</strong>, <code>quatt tree</code> = Quad Tree, <code>gix</code> = GIS/PostGIS, <code>posgress</code> = PostgreSQL, <code>Core Mangla / Kor Mangla</code> = Koramangala, <code>zudo/zodio</code> = Zudio.<br>
+            &bull; <strong>Added explanation:</strong> Standard Geohash uses <strong>Base32</strong> (0&ndash;9, b&ndash;z excluding a,i,l,o), not Base64 as stated in the transcript; also, in real systems, Geohash boundary edge cases query the center cell + its 8 neighbors.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 7 &bull; Proximity Search &bull; Cheat Sheet</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+</body>
+
+</html>

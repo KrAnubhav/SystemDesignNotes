@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 10: Real-Time Collaborative Text Editor (Google Docs / Notion)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture9.html">Prev: Job Scheduler</a>
+            &nbsp;|&nbsp;
+            <span>HLD 10 &mdash; Collaborative Text Editor (Google Docs / Notion)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture11.html">Next: Ride Sharing (Uber) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Real-Time Collaborative Text Editor (Google Docs)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 10 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture10.txt</code> + Whiteboard</div>
+
+        <p><strong>What is Google Docs?</strong> An online word processor that lets you create and format documents and work collaboratively with other people in near real time.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (5)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17px;">
+                    <li>Users can <strong>create / update / delete</strong> documents.</li>
+                    <li><strong>Multiple users</strong> can edit the same document simultaneously.</li>
+                    <li>Users see <strong>each other's changes in real time</strong>.</li>
+                    <li>Users see <strong>cursor position &amp; presence</strong> of other active users.</li>
+                    <li><strong>Versioning of files</strong> (like Confluence).</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.2px; line-height:17px;">
+                    <li><strong>Scale:</strong> <strong>Millions of users</strong>, <strong>Billions of documents</strong>.</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <ul>
+                            <li><strong>Availability &gt; Consistency</strong> (Normal / single-user offline doc).</li>
+                            <li><strong>Consistency &gt; Availability</strong> (Collaborative editing &mdash; must reflect immediately!).</li>
+                        </ul>
+                    </li>
+                    <li><strong>Latency:</strong> Updates should be low latency (<strong>~100ms</strong>).</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>User / Editor</code></span>
+            <span>2. <code>Documents</code></span>
+            <span>3. <code>Edit</code></span>
+            <span>4. <code>Cursor</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3 &mdash; 5 Endpoints)</h2>
+        <ol style="font-size:12.2px; line-height:18px;">
+            <li><code>POST: /v1/api/docs/create</code> &mdash; create a document (returns <code>docId</code>). <em>(Verbally note update/delete CRUD.)</em></li>
+            <li><code>GET: /v1/api/docs/{docId}</code> &mdash; view Document (<strong>ReadOnly</strong>).</li>
+            <li><code>WS: /v1/api/docs/{docId}</code> &mdash; Edit document (<strong>WebSocket</strong> bidirectional connection).</li>
+            <li><code>GET: /v1/api/docs/{docId}/version</code> &mdash; give all versions of the document.</li>
+            <li><code>GET: /v1/api/docs/{docId}/{versionId}</code> &mdash; open a specific version.</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 165" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a10h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="16" y="20" width="54" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="16" y="46" width="54" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="16" y="72" width="54" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="16" y="98" width="54" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="43" y="138" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/clients</text>
+
+                <line x1="70" y1="30" x2="116" y2="54" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10h)"/>
+                <line x1="70" y1="56" x2="116" y2="62" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10h)"/>
+                <line x1="70" y1="82" x2="116" y2="72" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10h)"/>
+                <line x1="70" y1="108" x2="116" y2="82" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10h)"/>
+
+                <rect x="120" y="14" width="110" height="106" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="175" y="38" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB+API Gateway</text>
+                <text x="128" y="56" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="128" y="68" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="128" y="80" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Routing (Round Robin)</text>
+
+                <line x1="230" y1="44" x2="314" y2="34" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a10h)"/>
+                <line x1="230" y1="90" x2="314" y2="120" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a10h)"/>
+                <text x="272" y="114" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c" text-anchor="middle">- websocket</text>
+
+                <rect x="318" y="16" width="136" height="36" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="386" y="38" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Document Metadata Svc</text>
+
+                <rect x="318" y="106" width="136" height="36" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="386" y="128" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Document Editor Svc</text>
+
+                <line x1="454" y1="30" x2="516" y2="30" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a10h)"/>
+                <line x1="454" y1="42" x2="518" y2="108" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a10h)"/>
+                <line x1="454" y1="124" x2="516" y2="124" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a10h)"/>
+
+                <ellipse cx="562" cy="30" rx="40" ry="19" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="562" y="34" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">DB</text>
+
+                <ellipse cx="562" cy="124" rx="40" ry="19" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="562" y="128" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Blob</text>
+            </svg>
+        </div>
+
+        <h2 class="section">5. LLD Part A &mdash; Metadata Service, Cassandra &amp; S3/CDN</h2>
+        <ul>
+            <li><strong>Document Metadata Svc:</strong> Handles creating documents &amp; updating metadata. At billions-of-docs scale, writes go via <strong>Kafka &rarr; MetaData Consumer &rarr; DB (Cassandra)</strong> so the write-heavy DB isn't overwhelmed!</li>
+            <li><strong>Blob Storage (S3) + CDN:</strong> Heavy document text files (thousands of lines) live in <strong>S3</strong> (not DB), with a <strong>CDN</strong> in front for fast read-only opens.</li>
+        </ul>
+
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:11px; line-height:16px;">
+            <div class="box">
+                <strong style="color:#2f6b3a;">Document (Cassandra)</strong><br>
+                - <code>id</code>, <code>docId</code>, <code>title</code>, <code>url (blob)</code><br>
+                - <code>createdBy</code>, <code>createdTime</code><br>
+                - <code>lastModifiedTime</code>, <code>lastModifiedBy</code>, <code>..metadata</code>
+            </div>
+            <div class="box">
+                <strong style="color:#2f6b3a;">VersionDB (Cassandra)</strong><br>
+                - <code>id</code>, <code>docId</code>, <code>versionId</code><br>
+                - <code>createdBy</code>, <code>modifiedTime</code><br>
+                - <code>url</code> (S3 snapshot URL), <code>..metadata</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; How Collaborative Editing Works (Approaches 1&ndash;3)</h2>
+        <ol style="font-size:12.5px; line-height:18px;">
+            <li><strong>Approach 1 &mdash; File Replacement (Brute Force):</strong> User A types <code>abc</code> &rarr; HTTP POSTs the <em>entire</em> file &rarr; SSE pushes full reload to User B. <strong>Fails:</strong> Huge payloads on every single keystroke!</li>
+            <li><strong>Approach 2 &mdash; Locking Protocol:</strong>
+                <ul>
+                    <li><strong>Optimistic Locking</strong> (e.g., <em>Git Merge</em>): Pull, edit locally, push; resolve conflicts manually if someone pushed first.</li>
+                    <li><strong>Pessimistic Locking</strong> (e.g., <em>Banking ACID</em> / BookMyShow seat lock): Lock doc for User A until done &rarr; <strong>blocks concurrent editing!</strong></li>
+                </ul>
+            </li>
+            <li><strong>Approach 3 &mdash; Events Passing + WebSocket Connector:</strong> Send only the <strong>delta operation</strong> (e.g., <code>insert(R, 29)</code>) over a persistent <strong>WebSocket</strong>! Solves payload size &amp; connection overhead, <strong>BUT causes inconsistency on concurrent edits at the same time:</strong></li>
+        </ol>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 680 175" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <text x="340" y="16" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Collaborative Editing: The Conflict Problem (Without OT / CRDT)</text>
+
+                <rect x="190" y="26" width="54" height="22" rx="4" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="217" y="41" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Alice</text>
+                <text x="340" y="40" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">B C (0, 1)</text>
+                <rect x="436" y="26" width="54" height="22" rx="4" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="463" y="41" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Bob</text>
+
+                <line x1="315" y1="44" x2="246" y2="76" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="260" y="58" font-family="Courier New, monospace" font-size="9" fill="#2f6b3a">insert(A,0)</text>
+                <line x1="365" y1="44" x2="434" y2="76" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="415" y="58" font-family="Courier New, monospace" font-size="9" fill="#2f6b3a">insert(D,2)</text>
+
+                <text x="234" y="92" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">A B C (0,1,2)</text>
+                <text x="446" y="92" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">B C D (0,1,2)</text>
+
+                <line x1="234" y1="98" x2="234" y2="136" stroke="#8c1c1c" stroke-width="1.4"/>
+                <line x1="446" y1="98" x2="446" y2="136" stroke="#8c1c1c" stroke-width="1.4"/>
+                <line x1="246" y1="98" x2="432" y2="136" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="3,2"/>
+                <line x1="434" y1="98" x2="248" y2="136" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="3,2"/>
+
+                <text x="234" y="154" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">A B D C</text>
+                <text x="340" y="154" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">INCONSISTENT!</text>
+                <text x="446" y="154" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c" text-anchor="middle">A B C D</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">7. Conflict Resolution: Approach 4 (OT) vs Approach 5 (CRDT)</h2>
+
+        <div class="two-col">
+            <div class="box" style="font-size:12px; line-height:17px;">
+                <strong style="color:#8c1c1c;">Approach 4: Operational Transformation (OT)</strong><br>
+                <em>(Used by Google Docs!)</em><br>
+                &bull; Transforms concurrent operations during merging so the effect is adjusted for earlier ops.<br>
+                &bull; Here, OT sees Alice inserted <code>A</code> at 0, so Bob's <code>insert(D, 2)</code> is transformed to <strong><code>insert(D, 3)</code></strong> &rarr; both get <strong><code>ABCD</code></strong>!<br>
+                &bull; <strong>Limitations:</strong> (1) All ops for a doc <strong>must go to a single server</strong> (needs sticky WebSocket); (2) Implementing OT is <strong>highly complex</strong>.
+            </div>
+            <div class="box" style="font-size:12px; line-height:17px;">
+                <strong style="color:#2f6b3a;">Approach 5: CRDT (Conflict-Free Replicated Data Types)</strong><br>
+                &bull; A distributed <strong>data structure</strong> (not just an algorithm) that auto-resolves conflicts using mathematical fractional positions &mdash; zero central server needed!<br>
+                &bull; Start: <code>B (0.5)</code>, <code>C (0.75)</code>.<br>
+                &bull; Alice: <code>insert(A, 0.25)</code>; Bob: <code>insert(D, 0.875)</code>.<br>
+                &bull; Sorting by position guarantees both get <strong><code>ABCD</code></strong> in any order!
+            </div>
+        </div>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 165" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <!-- Left: OT -->
+                <text x="170" y="16" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Operational Transformation (OT)</text>
+                <text x="170" y="34" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Alice [BC] Bob</text>
+                <line x1="150" y1="38" x2="100" y2="66" stroke="#1e3a5f" stroke-width="1.3"/>
+                <line x1="190" y1="38" x2="240" y2="66" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="100" y="80" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">ABC</text>
+                <text x="240" y="80" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">BCD</text>
+                <line x1="100" y1="86" x2="100" y2="122" stroke="#2f6b3a" stroke-width="1.3"/>
+                <line x1="240" y1="86" x2="240" y2="122" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="52" y="108" font-family="Courier New, monospace" font-size="8.5" fill="#8c1c1c">insert(D,3)!</text>
+                <text x="250" y="108" font-family="Courier New, monospace" font-size="8.5" fill="#2f6b3a">insert(A,0)</text>
+                <text x="100" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">ABCD</text>
+                <text x="240" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">ABCD</text>
+
+                <line x1="350" y1="10" x2="350" y2="155" stroke="#cfe3f7" stroke-width="1.5"/>
+
+                <!-- Right: CRDT -->
+                <text x="525" y="16" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">CRDT (Fractional Positions)</text>
+                <text x="525" y="34" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">B(0.5) C(0.75)</text>
+                <line x1="505" y1="38" x2="455" y2="66" stroke="#1e3a5f" stroke-width="1.3"/>
+                <line x1="545" y1="38" x2="595" y2="66" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="455" y="80" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">A(0.25) B C</text>
+                <text x="595" y="80" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">B C D(0.875)</text>
+                <line x1="455" y1="86" x2="455" y2="122" stroke="#2f6b3a" stroke-width="1.3"/>
+                <line x1="595" y1="86" x2="595" y2="122" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="455" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">ABCD</text>
+                <text x="595" y="140" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">ABCD</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">8. LLD Part C &mdash; Editor Service, Redis Canonical Copy &amp; Reconciliation</h2>
+
+        <ul>
+            <li><strong>Dedicated WebSocket LB + Gateway:</strong> Keeps sticky connections (via WebSocket Registry / consistent hashing) so all collaborators on the same <code>docId</code> hit the <strong>same Document Editor Svc</strong> (required by OT!).</li>
+            <li><strong>Dual OT:</strong> OT runs on <em>both</em> the <strong>Client</strong> (to show live edits smoothly) and the <strong>Document Editor Svc</strong> (authoritative server transformation).</li>
+            <li><strong>Redis (<code>Canonical Copy</code> + TTL):</strong> Holds the live in-memory document state + <strong>cursor positions</strong> of all active users (if a user disconnects &amp; rejoins, cursor position is restored; TTL evicts idle docs).</li>
+            <li><strong>Durability (<code>Operations DB</code>):</strong> Every keystroke/op streams via <strong>Kafka &rarr; Operation Consumer Svc &rarr; Operations DB</strong>: <code>(documentId, timestamp, event, data, ..metadata)</code> so edits are never lost and can be replayed/rolled back.</li>
+            <li><strong>Auto-Save (10&ndash;20s) &amp; Reconciliation Svc (Replay):</strong>
+                <ul>
+                    <li>Every <strong>10&ndash;20s</strong> (or manual save), Editor saves a minor snapshot to <strong>S3</strong> (<code>Initial: 10v &rarr; 10.0.0 &rarr; 10.0.1 &rarr; ... &rarr; 10.0.100</code>) and notifies Metadata DB via Kafka.</li>
+                    <li>When the session ends, <strong>Reconciliation Svc</strong> takes <code>Initial: 10v</code> from S3 + replays session ops from <code>Operations DB</code> &rarr; saves <strong><code>Final: 10.1</code></strong> to S3, updates Metadata DB via Kafka, and <strong>deletes all minor snapshots &amp; session ops</strong> to save storage!</li>
+                </ul>
+            </li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">9. Complete Whiteboard Diagram (5. Low Level Designing)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 420" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a10d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- CDN -->
+                <ellipse cx="150" cy="28" rx="28" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="150" y="32" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CDN</text>
+
+                <!-- Users + OT -->
+                <text x="26" y="106" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c" text-anchor="middle">OT</text>
+                <rect x="10" y="114" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="138" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="162" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="186" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="29" y="220" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/clients</text>
+
+                <line x1="29" y1="114" x2="124" y2="38" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a10d)"/>
+
+                <!-- LB+API Gateway & Websocket LB+Gateway -->
+                <rect x="80" y="88" width="80" height="84" rx="7" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="120" y="112" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB+API Gateway</text>
+                <text x="86" y="130" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Auth, Rate Limit,</text>
+                <text x="86" y="140" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">  Routing</text>
+
+                <rect x="80" y="204" width="80" height="88" rx="7" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="120" y="226" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Websocket LB</text>
+                <text x="120" y="238" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">+ Gateway</text>
+                <text x="86" y="254" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Auth, Rate Limit,</text>
+                <text x="86" y="264" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">  Routing</text>
+
+                <line x1="48" y1="124" x2="76" y2="124" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+                <line x1="48" y1="172" x2="76" y2="232" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a10d)"/>
+
+                <!-- Document Metadata Svc -> Kafka -> MetaData Consumer -> DB -->
+                <line x1="160" y1="112" x2="216" y2="96" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <rect x="220" y="80" width="96" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="268" y="98" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Document Metadata Svc</text>
+
+                <line x1="286" y1="80" x2="316" y2="48" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a10d)"/>
+                <rect x="316" y="24" width="52" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="342" y="39" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+
+                <line x1="368" y1="35" x2="394" y2="35" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+                <rect x="398" y="22" width="94" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="445" y="38" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">MetaData Consumer</text>
+
+                <line x1="445" y1="46" x2="432" y2="74" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+                <ellipse cx="426" cy="96" rx="34" ry="20" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="426" y="100" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">DB</text>
+                <text x="466" y="84" font-family="Courier New, monospace" font-size="6.8" fill="#2f6b3a">Document(Cassandra) + VersionDB</text>
+
+                <!-- S3 -->
+                <ellipse cx="366" cy="176" rx="32" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="366" y="180" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <line x1="336" y1="168" x2="176" y2="34" stroke="#8c1c1c" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#a10d)"/>
+                <line x1="316" y1="98" x2="348" y2="158" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+
+                <!-- Redis Canonical Copy -->
+                <ellipse cx="268" cy="212" rx="36" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="268" y="210" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="268" y="222" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c" text-anchor="middle">(Canonical Copy)</text>
+                <text x="230" y="196" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#8c1c1c">TTL</text>
+
+                <!-- Document Editor Svc -->
+                <line x1="160" y1="264" x2="216" y2="278" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <text x="188" y="264" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c" text-anchor="middle">websocket</text>
+
+                <rect x="220" y="264" width="102" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="271" y="284" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Document Editor Svc</text>
+                <text x="271" y="310" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">OT</text>
+
+                <line x1="271" y1="264" x2="271" y2="232" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <line x1="296" y1="264" x2="348" y2="194" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <text x="336" y="246" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">autosave 10/20s</text>
+
+                <!-- Bottom Kafka -> Operation Consumer Svc -> Operations DB -->
+                <line x1="322" y1="280" x2="356" y2="280" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <rect x="360" y="268" width="52" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="386" y="284" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+
+                <line x1="386" y1="292" x2="386" y2="328" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+                <rect x="336" y="332" width="102" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="387" y="348" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Operation Consumer Svc</text>
+
+                <line x1="412" y1="280" x2="454" y2="280" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <line x1="438" y1="340" x2="468" y2="300" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a10d)"/>
+
+                <ellipse cx="494" cy="280" rx="34" ry="19" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="494" y="284" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">DB</text>
+                <text x="536" y="274" font-family="Courier New, monospace" font-size="7" font-weight="bold" fill="#2f6b3a">Operations</text>
+                <text x="536" y="284" font-family="Courier New, monospace" font-size="6.8" fill="#4a5f7a">documentId, ts, event, data</text>
+
+                <!-- Reconciliation Svc (Replay) -->
+                <rect x="484" y="162" width="108" height="30" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="538" y="176" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Reconciliation</text>
+                <text x="538" y="187" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Svc (Replay)</text>
+
+                <line x1="504" y1="260" x2="528" y2="194" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <line x1="484" y1="176" x2="400" y2="176" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a10d)"/>
+                <line x1="518" y1="162" x2="366" y2="48" stroke="#8c1c1c" stroke-width="1.1" stroke-dasharray="3,2" marker-end="url(#a10d)"/>
+
+                <text x="610" y="140" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#1e3a5f">Initial: 10v</text>
+                <text x="610" y="152" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">10.0.0 - 10sc</text>
+                <text x="610" y="162" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">10.0.1 - 20sc</text>
+                <text x="610" y="172" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">10.0.100</text>
+                <text x="610" y="184" font-family="Courier New, monospace" font-size="7.5" font-weight="bold" fill="#2f6b3a">Final - 10.1</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 ============ -->
+    <div class="page">
+        <h2 class="section">10. Whiteboard DataFlow (All 5 Stages)</h2>
+        <div class="box" style="font-size:12.2px; line-height:18px;">
+            <ol style="margin:0; padding-left:20px;">
+                <li><strong>User Opens a Document (Read-Only Mode):</strong>
+                    <ul>
+                        <li>Frontend calls <code>GET /docs/{docId}</code> via Document Metadata Service.</li>
+                        <li>Frontend fetches document snapshot from <strong>S3 (via CDN)</strong> &rarr; shown in read-only mode.</li>
+                    </ul>
+                </li>
+                <li><strong>User Starts Editing (Triggers WebSocket):</strong> Frontend initiates WebSocket to Document Editor Service.</li>
+                <li><strong>Editor Service Handles WebSocket Join:</strong> Checks <strong>Redis</strong>:
+                    <ul>
+                        <li>If Redis has doc &rarr; continue (perform OT &amp; send latest canonical copy to user).</li>
+                        <li>If Redis is empty &rarr; load snapshot from <strong>S3</strong>, and replay unprocessed ops from <strong>Kafka (<code>v52 &rarr; vN</code>)</strong>.</li>
+                        <li>If Kafka is empty &rarr; assume snapshot is up-to-date.</li>
+                    </ul>
+                </li>
+                <li><strong>Real-Time Editing Starts:</strong> Client sends ops (insert/delete) via WebSocket. Editor Service:
+                    <ul>
+                        <li>Applies <strong>OT</strong> to reconcile &bull; Updates <strong>Redis (canonical doc)</strong> in real time.</li>
+                        <li>Broadcasts transformed ops to all connected users &bull; Streams each op to <strong>Kafka</strong> for durability.</li>
+                    </ul>
+                </li>
+                <li><strong>Background Processing (Versioning &amp; Durability):</strong> Kafka consumers (<code>Operation Consumer Service</code>) rebuild updated state in memory; every <strong>X ops or Y seconds</strong>: save snapshot to S3, update version metadata in DB, commit Kafka offsets.</li>
+            </ol>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs)</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+    <!-- ============ PAGE 8 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">11. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Approach / Component</th>
+                    <th style="width:76%;">Summary &amp; Trade-Off</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>File Replacement / Locking</strong></td>
+                    <td>File replacement = huge payload; Pessimistic/Optimistic locking = blocks true real-time collaboration.</td>
+                </tr>
+                <tr>
+                    <td><strong>OT (Operational Transform)</strong></td>
+                    <td><strong>Google Docs choice:</strong> adjusts concurrent indices; requires single sticky server + complex logic.</td>
+                </tr>
+                <tr>
+                    <td><strong>CRDT</strong></td>
+                    <td>Fractional position data structure; merges in any order without central server.</td>
+                </tr>
+                <tr>
+                    <td><strong>Redis Canonical Copy + TTL</strong></td>
+                    <td>In-memory live doc + cursor positions; evicted by TTL when idle.</td>
+                </tr>
+                <tr>
+                    <td><strong>Reconciliation Svc (Replay)</strong></td>
+                    <td>Replays ops on <code>10v</code> &rarr; writes <code>10.1</code> to S3 &amp; deletes minor snapshots (<code>10.0.0..10.0.100</code>) + ops.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:10px;">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>Millions of users</strong> | <strong>Billions of documents</strong><br>
+                &bull; Edit latency target: <strong>~100 ms</strong><br>
+                &bull; Auto-save snapshot interval: <strong>10&ndash;20 seconds</strong><br>
+                &bull; Session version cleanup: <code>10v &rarr; 10.0.100 &rarr; 10.1</code>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>UPdates</code>, <code>Cononical Copy</code>, <code>10sc/20sc</code>.<br>
+                &bull; Captions: <code>CODT/CRD</code> = CRDT, <code>SS/SSC</code> = SSE, <code>popsub</code> = pub-sub, <code>GWT</code> = JWT, <code>radius</code> = Redis, <code>g merge</code> = Git Merge.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 10 &bull; Collaborative Text Editor (Google Docs) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 8</div>
+    </div>
+
+</body>
+
+</html>

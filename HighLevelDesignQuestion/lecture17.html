@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 17: Payments Gateway (Stripe / PayPal / Razorpay)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture16.html">Prev: Distributed Logging</a>
+            &nbsp;|&nbsp;
+            <span>HLD 17 &mdash; Payments Gateway (Stripe / PayPal / Razorpay)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture18.html">Next: Cloud Storage (Google Drive) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Payments Gateway (Stripe / PayPal / Razorpay)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 17 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture17.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Payments Gateway?</strong> An online platform that securely captures user payment details, tokenizes them, and orchestrates transactions between merchants (Amazon, Flipkart, Walmart) and financial processors.</p>
+        <div class="callout green">
+            <strong>Crucial Domain Distinction (Payment Gateway vs Payment Processor):</strong>
+            <br>&bull; <strong>Payment Gateway (In Scope):</strong> Collects card details from the user, secures &amp; tokenizes them (PCI-DSS), orchestrates the transaction flow, and routes to processors &mdash; <em>"the traffic controller of payments."</em>
+            <br>&bull; <strong>Payment Processor (External / Out of Scope):</strong> Financial network entity that actually talks to the bank &amp; card network (Visa/Mastercard) to authorize, capture, and settle money &mdash; <em>"the system that actually moves the money."</em>
+        </div>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (4) + OOS</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.5px; line-height:16px;">
+                    <li><strong>Initiate Payment Requests:</strong> Client (merchant) should be able to create a payment intent request.</li>
+                    <li><strong>Temporary Checkout Session:</strong> Gateway creates a temporary hosted session webpage where the user enters card details (merchant never touches raw card details).</li>
+                    <li><strong>PCI-DSS Compliance:</strong> Securely handle cardholder &amp; sensitive authentication data per global PCI-DSS standards.</li>
+                    <li><strong>Transaction Status Tracking:</strong> Track and return payment status to client.</li>
+                </ol>
+                <p style="font-size:11px; color:#8c1c1c; margin-top:4px;"><strong>Out of Scope (OOS):</strong> Part payment, returns/refunds.</p>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.5px; line-height:16px;">
+                    <li><strong>Scale:</strong> <strong>10k TPS</strong> (10,000 transactions/sec).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &lt;&lt; Consistency</strong> (Strong consistency is mandatory for payment transactions).</li>
+                    <li><strong>Latency:</strong> <strong>&lt; 200ms</strong> response time for payment authorization (tokenization + validation by gateway; downstream processor takes its own time).</li>
+                    <li><strong>Security:</strong> <strong>End-to-end encryption</strong>, <strong>PCI-DSS Level 1 compliance</strong>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; 3. API Designing</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (6)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.8px;">
+                    <li><strong>Merchant / Clients:</strong> Business integrating our gateway (Amazon, Flipkart, Walmart).</li>
+                    <li><strong>Transaction:</strong> Actual payment record.</li>
+                    <li><strong>PaymentMethod:</strong> Card (Visa/Mastercard), UPI, etc.</li>
+                    <li><strong>Customer / Users:</strong> End users entering card details.</li>
+                    <li><strong>WebhookEvent:</strong> Callback notifying success/failure.</li>
+                    <li><strong>PaymentSession:</strong> Critical short-lived session (~10 mins); if invalid/expired, payment fails.</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Step 3: API Endpoints (4)</strong>
+                <div style="font-family:monospace; font-size:10.5px; line-height:16px; margin-top:4px;">
+                    <div>1. <code>POST /v1/payment-intents</code><br><span style="font-family:sans-serif; color:#475569; font-size:10.5px;">&rarr; Saves order/amount metadata; returns <code>payment_intent_id</code>.</span></div>
+                    <div style="margin-top:3px;">2. <code>POST /v1/payment-sessions</code><br><span style="font-family:sans-serif; color:#475569; font-size:10.5px;">&rarr; Creates temporary session; returns checkout page URL.</span></div>
+                    <div style="margin-top:3px;">3. <code>POST /v1/checkout/pay</code><br><span style="font-family:sans-serif; color:#475569; font-size:10.5px;">&rarr; User clicks Pay &rarr; tokenize card &amp; route to processor.</span></div>
+                    <div style="margin-top:3px;">4. <code>GET /v1/payments/{payment_id}</code><br><span style="font-family:sans-serif; color:#475569; font-size:10.5px;">&rarr; Track transaction status.</span></div>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="section">4. High Level Designing (HLD)</h2>
+        <div class="tree-wrap" style="padding:8px;">
+            <svg width="700" height="195" viewBox="0 0 700 195" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr17" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                        <polygon points="0 0, 8 3, 0 6" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <!-- Users & Client/Merchant -->
+                <rect x="8" y="34" width="48" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="8" y="64" width="48" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="8" y="94" width="48" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="32" y="132" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">users</text>
+
+                <rect x="84" y="14" width="54" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="84" y="42" width="54" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="84" y="70" width="54" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="84" y="98" width="54" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="84" y="126" width="54" height="20" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="111" y="166" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">client/merchant</text>
+
+                <line x1="56" y1="44" x2="82" y2="26" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17)"/>
+                <line x1="56" y1="74" x2="82" y2="54" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17)"/>
+                <line x1="56" y1="104" x2="82" y2="108" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17)"/>
+
+                <!-- API GW -->
+                <rect x="176" y="22" width="128" height="122" rx="11" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.7"/>
+                <text x="240" y="72" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e3a8a">API Gateway</text>
+                <text x="240" y="88" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a8a">&amp;</text>
+                <text x="240" y="104" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e3a8a">Load Balancer</text>
+
+                <line x1="138" y1="24" x2="173" y2="50" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17)"/>
+                <line x1="138" y1="52" x2="173" y2="66" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17)"/>
+                <line x1="138" y1="80" x2="173" y2="82" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17)"/>
+                <line x1="138" y1="108" x2="173" y2="98" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17)"/>
+                <line x1="138" y1="136" x2="173" y2="114" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17)"/>
+
+                <!-- Services -->
+                <rect x="356" y="12" width="126" height="36" rx="8" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="419" y="28" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">PaymentIntent</text>
+                <text x="419" y="41" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="356" y="68" width="126" height="36" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="419" y="84" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">PaymentSession</text>
+                <text x="419" y="97" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">Svc</text>
+                <text x="562" y="82" text-anchor="middle" font-size="10.5" fill="#475569">(return a checkout</text>
+                <text x="562" y="95" text-anchor="middle" font-size="10.5" fill="#475569">webpage)</text>
+
+                <rect x="356" y="126" width="126" height="38" rx="8" fill="#ecfdf5" stroke="#065f46" stroke-width="1.5"/>
+                <text x="419" y="143" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">Payment Processor</text>
+                <text x="419" y="156" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <line x1="304" y1="60" x2="353" y2="33" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr17)"/>
+                <line x1="304" y1="84" x2="353" y2="86" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr17)"/>
+                <line x1="304" y1="108" x2="353" y2="142" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr17)"/>
+
+                <!-- PaymentIntent DB & External Processor -->
+                <ellipse cx="584" cy="30" rx="60" ry="22" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+                <text x="584" y="27" text-anchor="middle" font-size="11" font-weight="bold" fill="#0369a1">PaymentIntent</text>
+                <text x="584" y="40" text-anchor="middle" font-size="11" font-weight="bold" fill="#0369a1">DB</text>
+
+                <ellipse cx="584" cy="145" rx="66" ry="28" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
+                <text x="584" y="139" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#991b1b">&lt;external&gt;</text>
+                <text x="584" y="152" text-anchor="middle" font-size="11" font-weight="bold" fill="#991b1b">Processor</text>
+                <text x="584" y="164" text-anchor="middle" font-size="11" font-weight="bold" fill="#991b1b">Svc</text>
+
+                <line x1="482" y1="30" x2="521" y2="30" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr17)"/>
+                <line x1="482" y1="145" x2="515" y2="145" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr17)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 17: Payments Gateway</div>
+        <div class="page-number">Page 1 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Designing (LLD) &mdash; Full Architecture Diagram</h2>
+        <div class="tree-wrap" style="padding:5px;">
+            <svg width="705" height="430" viewBox="0 0 705 430" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr17d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- Users & Client/Merchant -->
+                <rect x="6" y="110" width="36" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="132" width="36" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="154" width="36" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <text x="24" y="185" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">users</text>
+
+                <rect x="56" y="80" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="56" y="102" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="56" y="124" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="56" y="146" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="56" y="168" width="38" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <text x="75" y="200" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">client/merchant</text>
+
+                <line x1="42" y1="118" x2="54" y2="90" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="42" y1="140" x2="54" y2="132" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="42" y1="162" x2="54" y2="174" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+
+                <!-- API GW & LB -->
+                <rect x="116" y="64" width="66" height="118" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.4"/>
+                <text x="149" y="112" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">API Gateway</text>
+                <text x="149" y="124" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">&amp;</text>
+                <text x="149" y="136" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">Load Balancer</text>
+
+                <!-- Separate LB for Checkout Frontend -->
+                <rect x="116" y="200" width="66" height="44" rx="8" fill="#f8fafc" stroke="#475569" stroke-width="1.3"/>
+                <text x="149" y="220" text-anchor="middle" font-size="9" font-weight="bold" fill="#334155">Load</text>
+                <text x="149" y="232" text-anchor="middle" font-size="9" font-weight="bold" fill="#334155">Balancer</text>
+
+                <line x1="94" y1="88" x2="114" y2="96" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="94" y1="110" x2="114" y2="112" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="94" y1="132" x2="114" y2="132" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="94" y1="154" x2="114" y2="152" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="94" y1="176" x2="114" y2="215" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+
+                <!-- PaymentIntent Svc -->
+                <text x="242" y="34" text-anchor="middle" font-size="8" font-family="monospace" fill="#1e293b">response:payment_intent_id</text>
+                <rect x="200" y="40" width="84" height="32" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="242" y="54" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">PaymentIntent</text>
+                <text x="242" y="65" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- Checkout Session Svc -->
+                <rect x="200" y="92" width="84" height="32" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="242" y="106" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Checkout Session</text>
+                <text x="242" y="117" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- Checkout Backend Svc -->
+                <rect x="200" y="144" width="84" height="34" rx="6" fill="#ecfdf5" stroke="#065f46" stroke-width="1.4"/>
+                <text x="242" y="159" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Checkout Backend</text>
+                <text x="242" y="170" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <text x="200" y="190" font-size="7.8" fill="#334155">- session exists</text>
+                <text x="200" y="199" font-size="7.8" fill="#334155">- not expired</text>
+                <text x="200" y="208" font-size="7.8" fill="#334155">- intent valid</text>
+                <text x="200" y="217" font-size="7.8" fill="#334155">- merchant matched</text>
+                <text x="200" y="226" font-size="7.8" fill="#334155">- session state is ACTIVE</text>
+
+                <!-- Checkout Frontend Svc -->
+                <rect x="200" y="252" width="86" height="32" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.3"/>
+                <text x="243" y="266" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Checkout Frontend</text>
+                <text x="243" y="277" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Svc</text>
+                <text x="235" y="297" text-anchor="middle" font-size="7.5" font-family="monospace" fill="#334155">https://pay.gateway.com/checkout/sess_f32jksd9f232</text>
+                <text x="235" y="307" text-anchor="middle" font-size="7.8" fill="#475569">(return the html/js file)</text>
+
+                <line x1="182" y1="88" x2="198" y2="62" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="182" y1="115" x2="198" y2="108" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="182" y1="150" x2="198" y2="160" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="182" y1="226" x2="206" y2="250" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+
+                <!-- PaymentIntent DB & Redis -->
+                <ellipse cx="338" cy="44" rx="40" ry="18" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+                <text x="338" y="42" text-anchor="middle" font-size="9" font-weight="bold" fill="#0369a1">PaymentIntent</text>
+                <text x="338" y="52" text-anchor="middle" font-size="9" font-weight="bold" fill="#0369a1">DB</text>
+
+                <ellipse cx="338" cy="96" rx="30" ry="16" fill="#fee2e2" stroke="#991b1b" stroke-width="1.4"/>
+                <text x="338" y="100" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#991b1b">Redis</text>
+
+                <line x1="284" y1="54" x2="296" y2="47" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="284" y1="106" x2="306" y2="98" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="284" y1="152" x2="322" y2="112" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+
+                <!-- PCI Zone -->
+                <text x="358" y="182" text-anchor="middle" font-size="7.5" font-family="monospace" fill="#991b1b">- response: encrypted_card_token</text>
+                <rect x="304" y="188" width="136" height="86" rx="8" fill="#fff1f2" stroke="#be123c" stroke-width="1.4"/>
+                <text x="328" y="200" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#be123c">PCI Zone</text>
+                <rect x="312" y="208" width="54" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1"/>
+                <text x="339" y="218" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Tokenization</text>
+                <text x="339" y="226" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <ellipse cx="408" cy="204" rx="22" ry="11" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.1"/>
+                <text x="408" y="207" text-anchor="middle" font-size="8" font-weight="bold" fill="#854d0e">HSM</text>
+
+                <ellipse cx="408" cy="232" rx="24" ry="12" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.1"/>
+                <text x="408" y="231" text-anchor="middle" font-size="7" font-weight="bold" fill="#0369a1">Card Vault</text>
+                <text x="408" y="239" text-anchor="middle" font-size="7" font-weight="bold" fill="#0369a1">DB</text>
+
+                <line x1="366" y1="216" x2="385" y2="206" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="366" y1="222" x2="383" y2="230" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <text x="310" y="252" font-size="6.8" fill="#334155">1. Validate request</text>
+                <text x="310" y="260" font-size="6.8" fill="#334155">2. Generate card fingerprint (BIN+last4+exp+name)</text>
+                <text x="310" y="268" font-size="6.8" fill="#334155">3. Encrypt CARD# using HSM</text>
+
+                <line x1="284" y1="172" x2="302" y2="202" stroke="#be123c" stroke-width="1.2" marker-end="url(#arr17d)"/>
+                <text x="285" y="194" font-size="7.5" font-weight="bold" fill="#be123c">TLS</text>
+
+                <!-- Orchestrator Svc -->
+                <rect x="372" y="128" width="76" height="28" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="410" y="145" text-anchor="middle" font-size="9" font-weight="bold" fill="#92400e">Orchestrator Svc</text>
+                <line x1="284" y1="158" x2="369" y2="144" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr17d)"/>
+
+                <!-- Payment Processor DB -->
+                <ellipse cx="476" cy="48" rx="44" ry="22" fill="#fff7ed" stroke="#9a3412" stroke-width="1.5"/>
+                <text x="476" y="42" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#9a3412">Payment</text>
+                <text x="476" y="52" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#9a3412">Processor</text>
+                <text x="476" y="62" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#9a3412">DB</text>
+
+                <line x1="418" y1="128" x2="458" y2="69" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <path d="M 284 148 Q 340 85 432 52" fill="none" stroke="#64748b" stroke-width="1" stroke-dasharray="2,2" marker-end="url(#arr17d)"/>
+
+                <!-- MerchantPref DB -->
+                <ellipse cx="468" cy="196" rx="34" ry="15" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.2"/>
+                <text x="468" y="195" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#0369a1">MerchantPref</text>
+                <text x="468" y="204" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#0369a1">DB</text>
+                <line x1="422" y1="156" x2="450" y2="181" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+
+                <!-- Connectors (Adapter Pattern) -->
+                <rect x="472" y="102" width="90" height="18" rx="4" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.1"/>
+                <text x="517" y="114" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">RazorPayConnectorSvc</text>
+
+                <rect x="472" y="126" width="90" height="18" rx="4" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.1"/>
+                <text x="517" y="138" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">PayUConnectorService</text>
+
+                <rect x="472" y="150" width="90" height="18" rx="4" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.1"/>
+                <text x="517" y="162" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">FiservConnectorService</text>
+
+                <line x1="448" y1="136" x2="470" y2="112" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="448" y1="142" x2="470" y2="135" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="448" y1="148" x2="470" y2="158" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+
+                <!-- Processor Gateway & External Processors -->
+                <rect x="582" y="88" width="54" height="100" rx="8" fill="#f8fafc" stroke="#475569" stroke-width="1.3"/>
+                <text x="609" y="135" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#334155">Processor</text>
+                <text x="609" y="146" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#334155">Gateway</text>
+
+                <line x1="562" y1="111" x2="580" y2="114" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="562" y1="135" x2="580" y2="135" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="562" y1="159" x2="580" y2="156" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+
+                <rect x="656" y="86" width="42" height="16" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="1.1"/>
+                <rect x="656" y="108" width="42" height="16" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="1.1"/>
+                <rect x="656" y="130" width="42" height="16" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="1.1"/>
+                <rect x="656" y="152" width="42" height="16" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="1.1"/>
+                <text x="677" y="182" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#991b1b">processors</text>
+
+                <line x1="636" y1="110" x2="654" y2="95" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="636" y1="126" x2="654" y2="116" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="636" y1="142" x2="654" y2="138" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+                <line x1="636" y1="158" x2="654" y2="160" stroke="#1e293b" stroke-width="1" marker-end="url(#arr17d)"/>
+
+                <!-- Collector Callback Svc & Kafka -->
+                <rect x="526" y="214" width="76" height="28" rx="6" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+                <text x="564" y="226" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Collector Callback</text>
+                <text x="564" y="236" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+                <line x1="598" y1="188" x2="576" y2="212" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+
+                <rect x="478" y="270" width="66" height="28" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="511" y="288" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#92400e">Kafka</text>
+                <text x="511" y="311" text-anchor="middle" font-size="7.8" font-family="monospace" fill="#1e293b">- payment.processor.callback.status</text>
+                <text x="511" y="321" text-anchor="middle" font-size="7.8" font-family="monospace" fill="#1e293b">- payment.processor.status (T+1)</text>
+
+                <line x1="544" y1="242" x2="522" y2="268" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <path d="M 484 270 Q 416 245 408 158" fill="none" stroke="#b45309" stroke-width="1.1" marker-end="url(#arr17d)"/>
+
+                <!-- Reconciliation Svc -->
+                <rect x="604" y="42" width="90" height="28" rx="6" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.4"/>
+                <text x="649" y="60" text-anchor="middle" font-size="8.8" font-weight="bold" fill="#6b21a8">Reconcillation Svc</text>
+                <path d="M 544 284 Q 696 284 654 72" fill="none" stroke="#6b21a8" stroke-width="1.1" marker-end="url(#arr17d)"/>
+                <line x1="604" y1="54" x2="522" y2="48" stroke="#6b21a8" stroke-width="1.2" marker-end="url(#arr17d)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Key JSON Payloads &amp; DB Schemas (From Whiteboard)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:10.3px; line-height:14px; min-width:0;">
+                <strong>1. <code>PaymentIntentDB</code> (Postgres):</strong>
+                <div style="margin:2px 0 6px 0;"><code>payment_intent_id</code>, <code>amount</code>, <code>currency</code>, <code>merchant</code>, <code>customer</code>, <code>order_id</code>, <code>payment_method_type</code>, <code>..metadata</code></div>
+                <strong>2. <code>Payment Processor DB</code> (RDBMS):</strong>
+                <div style="margin:2px 0 6px 0;"><code>txn_id</code>, <code>intent_id</code>, <code>status (SENT, DONE)</code>, <code>amount</code>, <code>currency</code>, <code>merchant_id</code>, <code>payment_method = CARD</code>, <code>card_token = tok_123</code>, <code>..metadata</code></div>
+                <strong>3. <code>Response by Checkout Session</code>:</strong>
+                <pre style="margin:2px 0 6px 0; background:#f8fafc; padding:4px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">{
+  "session_id": "sess_f32jksd9f232",
+  "redirect_url": "https://pay.gateway.com/checkout/sess_f32jksd9f232"
+}</pre>
+                <strong>4. <code>Checkout Session (Redis)</code>:</strong>
+                <pre style="margin:2px 0 0 0; background:#f8fafc; padding:4px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">{
+  "intent_id": "pi_123", "merchant_id": "m_42",
+  "amount": 50000, "currency": "INR", "theme": "dark",
+  "allowed_methods": ["card", "upi"],
+  "expires_at": "2025-12-03T10:15:00Z", "flags": { ... }
+}</pre>
+            </div>
+            <div class="box" style="font-size:10.3px; line-height:14px; min-width:0;">
+                <strong>5. Tokenization (<code>POST https://pci.gateway.com/v1/tokenize-card</code>):</strong>
+                <pre style="margin:2px 0 6px 0; background:#fff1f2; padding:4px 6px; border:1px solid #fecdd3; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">Req: {
+  "card_number": "4111 1111 1111 1111",
+  "expiry_month": "12", "expiry_year": "2029",
+  "cvv": "123", "billing_address": { ... },
+  "session_id": "sess_ABC"
+}
+Res: {
+  "card_token": "tok_123", "last4": "1111",
+  "brand": "VISA", "expiry_month": "12",
+  "expiry_year": "2029", "fingerprint": "fp_xxx"
+}</pre>
+                <strong>6. <code>CheckoutBackend &rarr; Orchestrator</code> (<code>POST /v1/payments</code>):</strong>
+                <pre style="margin:2px 0 0 0; background:#f8fafc; padding:4px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">Req: {
+  "intent_id": "pi_123", "session_id": "sess_ABC",
+  "payment_method": "CARD", "card_token": "tok_123",
+  "save_card": true/false
+}
+Res: {
+  "txn_id": "txn_242", "intent_id": "pi_123",
+  "status": "SUCCESS", "processor_ref": "pay_44ff12",
+  "amount": 50000, "card_brand": "VISA",
+  "auth_code": "A12345"
+}</pre>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 17: Payments Gateway</div>
+        <div class="page-number">Page 2 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Walkthrough &mdash; Step-by-Step Payment Lifecycle</h2>
+
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Step 1: Payment Intent (<code>PaymentIntent Svc</code>)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.5px;">
+                    <li><strong>Trigger:</strong> User clicks <em>Buy Now</em> on merchant app (Amazon/Flipkart).</li>
+                    <li><strong>Action:</strong> Merchant calls <code>PaymentIntent Svc</code> with order, amount, &amp; currency (stored in <strong>Postgres</strong> for strong consistency).</li>
+                    <li><strong>Output:</strong> Returns <code>payment_intent_id</code>. <em>(No card details collected yet.)</em></li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#b45309;">Step 2: Hosted Session (<code>Checkout Session Svc</code> + <code>Redis</code>)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.5px;">
+                    <li><strong>Short-Lived Cache:</strong> Stores session metadata in <strong>Redis</strong> with a <strong>10-min TTL</strong> (shown as UI stopwatch) to keep latency <code>&lt; 200ms</code>.</li>
+                    <li><strong>Redirect URL:</strong> Returns <code>session_id</code> + <code>redirect_url</code> (<code>https://pay.gateway.com/checkout/sess_...</code>).</li>
+                    <li><strong>Separate LB &rarr; <code>Checkout Frontend Svc</code>:</strong> Serves static HTML/JS checkout page at <code>10k TPS</code> without API Gateway overhead. Merchant <strong>never</strong> sees raw card/CVV data.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="two-col" style="margin-top:8px;">
+            <div class="box">
+                <strong style="color:#065f46;">Step 3a: Session Validation (<code>Checkout Backend Svc</code>)</strong>
+                <p style="font-size:11.3px; line-height:15px; margin-top:4px;">When user enters card details &amp; clicks <em>Pay</em>, <code>Checkout Backend Svc</code> checks <strong>5 things</strong> in <code>Redis</code> before proceeding:</p>
+                <ol style="margin-top:3px; padding-left:18px; font-size:11.3px; line-height:15.5px;">
+                    <li><code>session exists</code></li>
+                    <li><code>not expired</code> (within 10-min TTL)</li>
+                    <li><code>intent valid</code></li>
+                    <li><code>merchant matched</code></li>
+                    <li><code>session state is ACTIVE</code></li>
+                </ol>
+            </div>
+            <div class="box" style="border-color:#be123c;">
+                <strong style="color:#be123c;">Step 3b: PCI-DSS Zone (over TLS, not plain HTTP)</strong>
+                <p style="font-size:11.3px; line-height:15px; margin-top:4px;">Calls <code>Tokenization Svc</code> inside isolated PCI Zone:</p>
+                <ol style="margin-top:3px; padding-left:18px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Validate request</strong> &amp; card number.</li>
+                    <li><strong>Generate Card Fingerprint:</strong> <code>Hash(BIN + last 4 + expiry + maybe name)</code>. <em>(BIN = first 6 digits = Bank Identification Number.)</em></li>
+                    <li><strong>Encrypt PAN via HSM</strong> (Hardware Security Module &mdash; no cloud key storage; PAN = card number), store in <code>Card Vault DB</code>, return <code>encrypted_card_token</code> (<code>tok_123</code>).</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="box" style="margin-top:8px;">
+            <strong style="color:#92400e;">Step 4: Routing &amp; Orchestration (<code>Orchestrator Svc</code> + Adapter Pattern)</strong>
+            <ul style="margin-top:4px; padding-left:18px; font-size:11.4px; line-height:15.8px;">
+                <li><strong>Merchant Routing:</strong> Reads <code>MerchantPref DB</code> (merchant chooses processor based on fees e.g. 1% vs 2%).</li>
+                <li><strong>Persist Initial State:</strong> Writes row with <code>status = SENT</code> to <code>Payment Processor DB</code>. <em>(Only <code>Orchestrator Svc</code> writes here to avoid duplicates/inconsistency.)</em></li>
+                <li><strong>Adapter Pattern:</strong> Routes to processor-specific connectors (<code>RazorPayConnectorSvc</code>, <code>PayUConnectorService</code>, <code>FiservConnectorService</code>) &rarr; <code>Processor Gateway</code> &rarr; external banks/processors.</li>
+            </ul>
+        </div>
+
+        <div class="box" style="margin-top:8px; border-color:#6b21a8;">
+            <strong style="color:#6b21a8;">Step 5: Async Callbacks, Polling &amp; T+1 Reconciliation</strong>
+            <ul style="margin-top:4px; padding-left:18px; font-size:11.4px; line-height:15.8px;">
+                <li><strong>Immediate Callback (<code>payment.processor.callback.status</code>):</strong> External processors don't settle in 0s. <code>Collector Callback Svc</code> pushes callbacks to <code>Kafka</code> &rarr; <code>Orchestrator Svc</code> updates DB status from <code>SENT</code> to <code>DONE</code>. Meanwhile, <code>Checkout Frontend Svc</code> polls <code>Checkout Backend Svc</code> (reading <code>Payment Processor DB</code>) to show Success/Failed.</li>
+                <li><strong>Final Settlement (<code>payment.processor.status (T+1)</code>):</strong> After 1 day, bank settlement confirmations arrive via Kafka &rarr; <code>Reconcillation Svc</code> tallies and updates a <strong>separate ledger/payment table</strong> in <code>Payment Processor DB</code>. <em>(Explains why merchants say failed-order debits take 3&ndash;4 days to reconcile/refund.)</em></li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 17: Payments Gateway</div>
+        <div class="page-number">Page 3 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section" id="cheatsheet">Quick Cheat Sheet &amp; Source Flags</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Component / Concept</th>
+                    <th>Tech / Pattern</th>
+                    <th>Role in Payment Gateway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Payment Intent</strong></td>
+                    <td><code>PaymentIntent Svc</code> + Postgres</td>
+                    <td>Stores order/amount/currency with strong consistency; returns <code>payment_intent_id</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Checkout Session</strong></td>
+                    <td><code>Checkout Session Svc</code> + Redis (10m TTL)</td>
+                    <td>Fast session lookup (&lt;200ms); returns hosted <code>redirect_url</code></td>
+                </tr>
+                <tr>
+                    <td><strong>PCI-DSS Zone</strong></td>
+                    <td>TLS + <code>Tokenization Svc</code> + <code>HSM</code> + <code>Card Vault DB</code></td>
+                    <td>BIN+last4+exp fingerprint hash + HSM encryption &rarr; returns <code>card_token</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Processor Routing</strong></td>
+                    <td><code>Orchestrator Svc</code> + <code>MerchantPref DB</code> + Connectors</td>
+                    <td>Adapter Pattern for Razorpay/PayU/Fiserv; single writer to <code>Payment Processor DB</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Callbacks &amp; Settlement</strong></td>
+                    <td><code>Collector Callback Svc</code> &rarr; Kafka &rarr; <code>Reconcillation Svc</code></td>
+                    <td>Immediate callback (<code>SENT &rarr; DONE</code>) + <code>T+1</code> bank reconciliation into ledger table</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:12px;">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Key Numbers &amp; Acronyms</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <code>10k TPS</code></li>
+                    <li><strong>Auth Latency:</strong> <code>&lt; 200ms</code> (gateway tokenization + validation)</li>
+                    <li><strong>Session TTL:</strong> <code>~10 minutes</code> in Redis</li>
+                    <li><strong>BIN:</strong> Bank Identification Number (first 6 digits of card)</li>
+                    <li><strong>HSM:</strong> Hardware Security Module (hardware key encryption)</li>
+                    <li><strong>PCI-DSS:</strong> Payment Card Industry Data Security Standard (Level 1)</li>
+                    <li><strong>Reconciliation:</strong> <code>T+1</code> (1-day settlement / 3&ndash;4 days customer refund window)</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.5px;">
+                    <li><strong>Whiteboard typo:</strong> <code>Reconcillation Svc</code> (double <code>l</code>).</li>
+                    <li><strong>Sync vs Async Status:</strong> Whiteboard JSON example for <code>POST /v1/payments</code> shows <code>"status": "SUCCESS"</code>, while <code>Payment Processor DB</code> &amp; transcript explain async progression: <code>SENT &rarr; DONE</code> (callback) &rarr; final ledger (<code>T+1</code> reconciliation).</li>
+                    <li><strong>PAN Clarification:</strong> Transcript clarifies "PAN" in PCI-DSS means card number, not Indian income-tax PAN card.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 17: Payments Gateway</div>
+        <div class="page-number">Page 4 of 4</div>
+    </div>
+</body>
+
+</html>

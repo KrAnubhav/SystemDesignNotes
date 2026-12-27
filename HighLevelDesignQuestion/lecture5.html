@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 5: Design Hotel Booking App (Airbnb / Booking.com)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture4.html">Prev: OTT (Netflix)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 5 &mdash; Hotel Booking System (Airbnb / Booking.com)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture6.html">Next: Food Delivery (Zomato) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Hotel Booking System (Airbnb / MakeMyTrip / Booking.com)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 5 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture5.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Hotel Booking System?</strong> An online platform that allows users to search and book rooms based on <strong>location, date, and availability</strong>.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (5)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li>User should be able to <strong>create account</strong> (login/sign up).</li>
+                    <li><strong>Search for hotels</strong> based on <strong>name, location, and dates</strong>.</li>
+                    <li><strong>Select a hotel room</strong> based on above preference (view hotel details, amenities, available rooms &amp; prices on that date).</li>
+                    <li><strong>Make the payment</strong> to confirm booking.</li>
+                    <li><strong>View past and future booking details</strong> on profile. <em>(Plus submit hotel reviews in HLD/LLD.)</em></li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Scale:</strong> <strong>50M users</strong>, <strong>1M hotels</strong> globally.</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt;&gt; Consistency</strong> for <strong>searching</strong>; <strong>Highly Consistent</strong> for <strong>booking</strong> &mdash; <strong>no two users</strong> should be allowed to book the same room/hotel on the same time frame!</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Identify Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:13px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Hotel</code></span>
+            <span>3. <code>Rooms</code></span>
+            <span>4. <code>Booking</code></span>
+        </div>
+
+        <h2 class="section">3. API Designing (Step 3)</h2>
+        <ol style="font-size:12.5px; line-height:18.5px;">
+            <li><code>POST /v1/user/register</code> + <code>(login/logout/update)</code> &mdash; verbally note login/logout/update to save interview time (45&ndash;50 min limit!).</li>
+            <li><code>GET: /v1/hotels/search?q={name}&amp;l={location}&amp;d={dates} &rarr; List&lt;HotelId(partial)&gt; : Pagination</code> (partial info: thumbnail, title, description, review + Pagination).</li>
+            <li><code>GET: /v1/hotels/room/{hotelId}/{dates}</code> &mdash; returns hotel details, amenities, reviews + available rooms &amp; <strong>date-specific prices</strong>.</li>
+            <li><code>POST: /v1/booking/roomId {postbody: userId, dates} &rarr; Return Booking ID</code> (transcript notes <code>hotelId</code> in body, <code>userId</code> in header; two-step with Payment).</li>
+            <li><code>GET: /v1/bookings {header:userId} &rarr; List of bookings</code> (past &amp; future).</li>
+            <li><code>PUT: /v1/booking/bookingId (modify + cancel booking)</code>.</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Design (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <p>At <strong>50M users</strong>, we use Microservices behind <strong>LB + API Gateway</strong> (authentication &amp; authorization, routing, rate limiting, Round Robin). Note: Transcript also mentions a <code>Booking Info Service</code> reading <code>Booking DB</code> for past bookings.</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 265" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <defs>
+                    <marker id="a5h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <!-- Users -->
+                <rect x="16" y="34" width="60" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="16" y="66" width="60" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="16" y="98" width="60" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="16" y="130" width="60" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="46" y="176" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Users</text>
+
+                <line x1="76" y1="46" x2="122" y2="78" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="76" y1="78" x2="122" y2="88" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="76" y1="110" x2="122" y2="100" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="76" y1="142" x2="122" y2="112" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+
+                <!-- LB + API Gateway -->
+                <rect x="126" y="38" width="110" height="128" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="181" y="60" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB +</text>
+                <text x="181" y="74" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="134" y="92" font-family="Courier New, monospace" font-size="7.8" fill="#4a5f7a">- auth &amp; authz</text>
+                <text x="134" y="104" font-family="Courier New, monospace" font-size="7.8" fill="#4a5f7a">- routing</text>
+                <text x="134" y="116" font-family="Courier New, monospace" font-size="7.8" fill="#4a5f7a">- rate limiting</text>
+                <text x="134" y="128" font-family="Courier New, monospace" font-size="7.8" fill="#4a5f7a">- round robin</text>
+
+                <!-- 4 Services -->
+                <line x1="236" y1="70" x2="306" y2="34" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="236" y1="90" x2="306" y2="86" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="236" y1="110" x2="306" y2="138" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <line x1="236" y1="132" x2="306" y2="192" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+
+                <rect x="310" y="18" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="363" y="38" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="310" y="70" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="363" y="90" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="310" y="122" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="363" y="142" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Review Svc</text>
+
+                <rect x="310" y="176" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="363" y="196" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking Svc</text>
+
+                <!-- Payment Gateway -->
+                <line x1="363" y1="208" x2="363" y2="228" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <rect x="304" y="232" width="124" height="26" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="366" y="249" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <!-- DBs -->
+                <line x1="416" y1="34" x2="496" y2="34" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <ellipse cx="546" cy="34" rx="44" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="546" y="38" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+
+                <line x1="416" y1="86" x2="496" y2="86" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <ellipse cx="546" cy="86" rx="44" ry="20" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="546" y="90" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Hotel DB</text>
+
+                <line x1="416" y1="138" x2="496" y2="138" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <ellipse cx="546" cy="138" rx="44" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="546" y="142" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Review DB</text>
+
+                <line x1="416" y1="192" x2="496" y2="192" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a5h)"/>
+                <ellipse cx="546" cy="192" rx="44" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="546" y="196" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking DB</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. LLD Part A &mdash; User, Review &amp; Hotel DB Schemas</h2>
+        <ul>
+            <li><strong>User Svc &rarr; User DB (MySQL):</strong> <code>(userId, name, email, password, ...metadata)</code>. Issues <strong>JWT token</strong> on login.</li>
+            <li><strong>Review Svc &rarr; Review DB (MySQL/Postgres/Cassandra):</strong> <code>(hotelId, userId, rating, comment, image[])</code>. Review images + hotel/room images are stored in <strong>Blob Storage (S3)</strong>, with URLs in DB.</li>
+            <li><strong>Hotel DB (PostgreSQL):</strong> Hotel, Rooms, Price, and Availability are strongly relational &rarr; PostgreSQL! <em>(Note: whiteboard schema labels say <code>Mysql</code>, transcript specifies Postgres for Hotel DB.)</em></li>
+        </ul>
+
+        <div class="two-col">
+            <div class="box" style="font-family:'Courier New', monospace; font-size:11.5px; line-height:17px;">
+                <strong style="color:#2f6b3a;">Hotel:</strong> <code>hotelId, name, address, geo_pos (lat + long)</code><br>
+                <strong style="color:#2f6b3a;">Rooms:</strong> <code>hotelId, roomId, roomType (deluxe/std), capacity, ..metadata</code>
+            </div>
+            <div class="box" style="font-family:'Courier New', monospace; font-size:11.5px; line-height:17px;">
+                <strong style="color:#2f6b3a;">Price:</strong> <code>hotelId, roomId, price, startDate, endDate, currency</code><br>
+                <span style="font-family:'Kalam', cursive; color:#4a5f7a; font-size:12px;">(e.g., Jan = 1200, Feb 1&ndash;15 = 1400)</span>
+            </div>
+        </div>
+
+        <h3 class="subsection">Storing Room Availability: Two Approaches (Discuss Both!)</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Approach</th>
+                    <th style="width:38%;">Schema</th>
+                    <th style="width:38%;">Pros &amp; Cons</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>1. Per-Day Row</strong><br>(365 days/room)</td>
+                    <td><code>(hotelId, roomId, date, status)</code><br><em>status: Available, Booked, Maintenance</em></td>
+                    <td><strong>Pro:</strong> Super easy &amp; fast to query.<br><strong>Con:</strong> Huge storage! 1 hotel (300 rooms) = <code>365 &times; 300</code> rows &times; <strong>1M hotels</strong>!</td>
+                </tr>
+                <tr>
+                    <td><strong>2. Date-Range Row</strong><br>(Alternative)</td>
+                    <td><code>(hotelId, roomId, startDate, endDate, status)</code></td>
+                    <td><strong>Pro:</strong> Tiny storage (1 row for Jan 1&ndash;Mar 31).<br><strong>Con:</strong> Booking 2 days in the middle requires <strong>splitting &amp; recomputing</strong> ranges!</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Proximity Search &amp; Two-Phase Query</h2>
+        <p>Joining 4&ndash;5 relational tables on every search is way too slow. Users search by <strong>Hotel Name</strong> AND/OR <strong>Location + Dates</strong> (at least 2 criteria). Location search within e.g. <strong>5 km</strong> is called <strong>Proximity Search</strong>.</p>
+
+        <h3 class="subsection">4 Ways to Implement Proximity Search</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.2px; line-height:18px;">
+                <ol style="margin:0; padding-left:18px;">
+                    <li><strong>Elasticsearch (Geo Search) &mdash; CHOSEN!</strong> Built-in geo-distance/geo-radius (uses Geohash internally) <strong>AND</strong> supports <strong>textual name search</strong>!</li>
+                    <li><strong>Quad Tree:</strong> Recursively divides world map into 4 quadrants (NW, NE, SW, SE) down to 200&ndash;500m; checks 9 neighboring quadrants. <em>Problem:</em> It's an in-memory/Redis data structure (huge RAM for 1M static hotels) &amp; no text search!</li>
+                    <li><strong>Postgres + PostGIS:</strong> Geo-indexing extension, but no full-text search.</li>
+                    <li><strong>Geohash:</strong> Similar to Quad Tree, no text search.</li>
+                </ol>
+            </div>
+            <div class="tree-wrap" style="margin:0;">
+                <svg viewBox="0 0 220 155" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block;">
+                    <rect x="20" y="10" width="180" height="120" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                    <line x1="110" y1="10" x2="110" y2="130" stroke="#1e3a5f" stroke-width="1.5"/>
+                    <line x1="20" y1="70" x2="200" y2="70" stroke="#1e3a5f" stroke-width="1.5"/>
+                    <!-- Sub-quadrant in NE -->
+                    <line x1="155" y1="10" x2="155" y2="70" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="3,2"/>
+                    <line x1="110" y1="40" x2="200" y2="40" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="3,2"/>
+                    <text x="65" y="45" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f" text-anchor="middle">NW</text>
+                    <text x="132" y="29" font-family="Courier New, monospace" font-size="9" fill="#8c1c1c" text-anchor="middle">NE</text>
+                    <text x="65" y="104" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f" text-anchor="middle">SW</text>
+                    <text x="155" y="104" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f" text-anchor="middle">SE</text>
+                    <text x="110" y="146" font-family="Kalam, cursive" font-size="11" fill="#4a5f7a" text-anchor="middle">Quad Tree: recursive 4-split (200-500m)</text>
+                </svg>
+            </div>
+        </div>
+
+        <h3 class="subsection">Two-Phase Search Query (Don't Bloat Elasticsearch!)</h3>
+        <p>Instead of denormalizing all 4 tables into Elasticsearch (bloating ES with prices/rooms when user only searches by name), use a <strong>2-phase query</strong>: <strong>(1) CDC</strong> syncs only the <code>Hotel</code> table into Elasticsearch &rarr; ES returns ~100 matching <code>hotelId</code>s (e.g., in Bangalore). <strong>(2) Search Svc</strong> joins those ~100 IDs with <code>Price</code>, <code>Rooms</code>, and <code>Availability</code> (cached in Redis) + fetches images from <code>Blob (S3)</code>.</p>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">7. LLD Part C &mdash; Booking, Kafka &amp; Concurrency Control</h2>
+
+        <h3 class="subsection">1. Event-Driven Booking Flow (Avoiding Two-Phase Commit Failures)</h3>
+        <ol>
+            <li><strong>Booking Svc &rarr; Room Avail Svc:</strong> Check if the room is available for the requested dates.</li>
+            <li><strong>Booking Svc &rarr; Payment Svc &rarr; Payment Gateway:</strong> Process payment, save result in <strong>Payment DB (MySQL)</strong> <code>(userId, bookingId, amount, currency, date)</code>, and return acknowledgement.</li>
+            <li><strong>Booking Svc &rarr; Kafka:</strong> Publish booking event to Kafka (instead of updating Booking DB &amp; Availability DB directly, which risks partial failure!). Three consumers read from Kafka:
+                <ul>
+                    <li><strong>Booking Consumer &rarr; Booking DB (MySQL):</strong> Saves <code>(bookingId, hotelId, userId, rooms[]/roomId, startDate, endDate, amount, currency, status, ..metadata)</code>.</li>
+                    <li><strong>Notification Svc:</strong> Notifies user of booking confirmation.</li>
+                    <li><strong>Room Avail Svc &rarr; Hotel DB:</strong> <em>Only service allowed to update Availability table</em> (keeps single writer consistency!).</li>
+                </ul>
+            </li>
+        </ol>
+
+        <h3 class="subsection">2. Concurrency Control (<code>t=0</code> vs <code>t+5s</code> &amp; Exact Simultaneous Clicks)</h3>
+        <ul>
+            <li><strong>Case 1 (<code>t=0</code> vs <code>t+5s</code>):</strong> User 2 arrives 5s after User 1 paid &rarr; <strong>Booking Svc</strong> calls <strong>Room Avail Svc</strong> before Payment &rarr; sees room already booked &rarr; rejects User 2.</li>
+            <li><strong>Case 2 (Simultaneous click during payment):</strong> Acquire a <strong>Redis Lock</strong> on key <strong><code>{hotelId}:{roomId}:{checkin}:{checkout}</code></strong> with TTL (<strong>5 min</strong> in transcript / <strong>15 mins</strong> on board). Released on payment; auto-expires if abandoned.</li>
+        </ul>
+
+        <div class="callout">
+            <div class="callout-title">Added Explanation (Overlapping Date Ranges in Redis)</div>
+            <p>If User A locks <code>Jan 10&ndash;15</code> and User B requests <code>Jan 12&ndash;17</code> for the same room, exact string keys (<code>{hotelId}:{roomId}:{checkin}:{checkout}</code>) wouldn't collide! In production, lock <strong>each individual night</strong> (e.g., <code>{hotelId}:{roomId}:{YYYY-MM-DD}</code>) atomically via Redis Lua script.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Whiteboard Diagram (Low Level Design)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 480" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a5d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Users + LB/API Gateway -->
+                <rect x="10" y="120" width="42" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="146" width="42" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="172" width="42" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="198" width="42" height="20" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="31" y="234" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Users</text>
+
+                <line x1="52" y1="130" x2="76" y2="152" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="52" y1="156" x2="76" y2="164" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="52" y1="182" x2="76" y2="176" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="52" y1="208" x2="76" y2="188" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+
+                <rect x="80" y="114" width="84" height="114" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="122" y="134" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB +</text>
+                <text x="122" y="147" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="85" y="164" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- auth &amp; authz</text>
+                <text x="85" y="175" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- routing</text>
+                <text x="85" y="186" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- rate limiting</text>
+                <text x="85" y="197" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- round robin</text>
+
+                <!-- 4 Services -->
+                <line x1="164" y1="134" x2="218" y2="62" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="164" y1="158" x2="218" y2="128" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="164" y1="180" x2="218" y2="196" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="164" y1="204" x2="218" y2="274" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+
+                <rect x="222" y="46" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="264" y="64" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="222" y="114" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="264" y="132" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="222" y="182" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="264" y="200" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Review Svc</text>
+
+                <rect x="222" y="262" width="88" height="28" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="266" y="280" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking Svc</text>
+
+                <!-- User DB -->
+                <line x1="306" y1="54" x2="364" y2="34" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="402" cy="30" rx="34" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="402" y="34" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+                <text x="442" y="14" font-family="Courier New, monospace" font-size="7.2" fill="#1e3a5f">UserDB(mysql): userId, name, email, pwd</text>
+
+                <!-- Elastic Search + Hotel DB -->
+                <line x1="306" y1="124" x2="352" y2="112" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="394" cy="108" rx="38" ry="19" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="394" y="112" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic Search</text>
+                <text x="348" y="84" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- enable ES geo search (alt: QTree/geohash)</text>
+
+                <line x1="480" y1="100" x2="434" y2="106" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a5d)"/>
+                <text x="456" y="96" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c">CDC</text>
+
+                <ellipse cx="518" cy="94" rx="36" ry="20" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="518" y="98" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Hotel DB</text>
+                <text x="562" y="42" font-family="Courier New, monospace" font-size="7.2" fill="#2f6b3a">Hotel, Rooms, Price,</text>
+                <text x="562" y="52" font-family="Courier New, monospace" font-size="7.2" fill="#2f6b3a">Availability (per-day / range)</text>
+
+                <!-- Blob + Review DB -->
+                <ellipse cx="468" cy="158" rx="28" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="468" y="162" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Blob</text>
+                <text x="502" y="162" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- room + hotel Image</text>
+                <line x1="306" y1="134" x2="440" y2="154" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a5d)"/>
+                <line x1="306" y1="190" x2="440" y2="164" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a5d)"/>
+
+                <line x1="306" y1="202" x2="366" y2="210" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="404" cy="212" rx="34" ry="17" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="404" y="216" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Review DB</text>
+                <text x="444" y="206" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">Review: hotelId, rating, comment, img[]</text>
+
+                <!-- Room Avail Svc -->
+                <rect x="528" y="252" width="96" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="576" y="270" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Room Avail Svc</text>
+                <line x1="310" y1="272" x2="524" y2="266" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="576" y1="252" x2="536" y2="116" stroke="#2f6b3a" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <text x="630" y="262" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- check avail &amp; update</text>
+
+                <!-- Redis Lock, Payment, Kafka, Consumers -->
+                <line x1="310" y1="286" x2="348" y2="336" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="376" cy="348" rx="30" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="376" y="352" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis Lock</text>
+                <text x="376" y="372" font-family="Courier New, monospace" font-size="7.5" fill="#8c1c1c" text-anchor="middle">15mins TTL</text>
+
+                <line x1="266" y1="290" x2="266" y2="338" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a5d)"/>
+                <text x="190" y="320" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">- Payment Ack</text>
+                <rect x="224" y="342" width="84" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="266" y="359" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+
+                <line x1="266" y1="368" x2="266" y2="404" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a5d)"/>
+                <rect x="214" y="408" width="104" height="26" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="266" y="425" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <line x1="308" y1="360" x2="366" y2="394" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="400" cy="402" rx="34" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="400" y="406" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+
+                <!-- Kafka -->
+                <line x1="310" y1="282" x2="438" y2="318" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a5d)"/>
+                <rect x="442" y="308" width="58" height="26" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="471" y="325" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+
+                <line x1="500" y1="314" x2="554" y2="282" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="500" y1="326" x2="518" y2="360" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <line x1="471" y1="334" x2="471" y2="424" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a5d)"/>
+
+                <rect x="484" y="364" width="94" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="531" y="380" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking Consumer</text>
+
+                <line x1="564" y1="364" x2="594" y2="342" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a5d)"/>
+                <ellipse cx="626" cy="332" rx="34" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="626" y="336" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Booking DB</text>
+
+                <rect x="424" y="428" width="96" height="24" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="472" y="444" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+
+                <text x="370" y="468" font-family="Courier New, monospace" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">- Redis Lock on {hotelId}:{roomId}:{checkin}:{checkout}</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">9. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Topic / Service</th>
+                    <th style="width:76%;">Key Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>CAP Theorem Split</strong></td>
+                    <td><strong>Search:</strong> High Availability (Elasticsearch) &bull; <strong>Booking:</strong> High Consistency (MySQL/Postgres + Redis Lock).</td>
+                </tr>
+                <tr>
+                    <td><strong>Proximity Search</strong></td>
+                    <td><strong>Elasticsearch</strong> chosen over Quad Tree / PostGIS / Geohash because we need <strong>both geo + text search</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Two-Phase Search</strong></td>
+                    <td>CDC syncs <code>Hotel</code> table &rarr; ES returns ~100 IDs &rarr; join with <code>Price/Rooms/Availability</code> (Redis) + <code>S3</code> images.</td>
+                </tr>
+                <tr>
+                    <td><strong>Availability Schema</strong></td>
+                    <td><strong>Per-day</strong> (365&times;300 rows/hotel, fast query) vs <strong>Date-range</strong> (compact, needs split/recompute on booking).</td>
+                </tr>
+                <tr>
+                    <td><strong>Booking Consistency</strong></td>
+                    <td><code>Room Avail Svc</code> check + <strong>Redis Lock</strong> (<code>{hotelId}:{roomId}:{checkin}:{checkout}</code>) + <strong>Kafka</strong> async DB updates.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>50M users</strong> | <strong>1M hotels</strong> (300 rooms &times; 365 days example)<br>
+                &bull; Proximity radius example: <strong>5 km</strong>; Quad Tree leaf: <strong>200&ndash;500 m</strong><br>
+                &bull; Price example: Jan <strong>1200</strong>, Feb 1&ndash;15 <strong>1400</strong><br>
+                &bull; Redis Lock TTL: <strong>5 min</strong> (transcript) / <strong>15 mins</strong> (whiteboard)
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>availabilty</code>, <code>Maintainence</code>, <code>4. Low Level Design</code> (should be 5.), API numbering skips <code>5</code> before <code>6</code>.<br>
+                &bull; Captions: <code>quatt tree</code>=Quad Tree, <code>gix/GIF</code>=GIS, <code>roundroing</code>=Round Robin, <code>history storage</code>=S3.<br>
+                &bull; <strong>Added note:</strong> Lock per-night keys in Redis for overlapping date ranges.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 5 &bull; Hotel Booking System (Airbnb / Booking.com) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

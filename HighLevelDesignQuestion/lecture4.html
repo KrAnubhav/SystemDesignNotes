@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 4: Design OTT Platform (Netflix / Prime / Hotstar)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture3.html">Prev: E-Commerce (Amazon)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 4 &mdash; OTT Platform (Netflix / Prime / Hotstar)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture5.html">Next: Hotel Booking (Airbnb) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">OTT Platform (Netflix / Amazon Prime / Hotstar)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 4 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture4.txt</code> + Whiteboard</div>
+
+        <p><strong>What is an OTT Platform?</strong> A service that delivers digital content (movies, TV shows) directly to consumers via the internet. <em>Interview Tip:</em> If you get this question, you're lucky &mdash; interviewers don't expect deep video-codec expertise from general backend engineers, though knowing the streaming concepts below will make you stand out!</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (4)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Create account &amp; opt for subscription</strong> (monthly/yearly; unlike Hotstar's free tier, Netflix requires a subscription).</li>
+                    <li><strong>Search &amp; find movies/shows</strong> based on title, name, or genre.</li>
+                    <li><strong>Watch videos in different resolutions</strong> (<code>480p, 720p, 1080p, 4K</code>).</li>
+                    <li><strong>Zero or negligible buffering</strong> while watching.</li>
+                </ol>
+                <p class="small-note" style="margin:4px 0 0 0;"><em>Scope check:</em> Ask if a <strong>Recommendation Engine</strong> is needed &mdash; usually kept <strong>out of scope</strong> (requires AI/ML).</p>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Scale:</strong> <strong>200M users</strong> globally, <strong>10k total videos</strong> (~<strong>1 hour</strong> each; users don't upload like YouTube!).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>High Availability &gt;&gt; Consistency</strong> (video must always play; backend team has time to process before publishing). <strong>Consistent</strong> only on <strong>order/subscription &amp; payment</strong>.</li>
+                    <li><strong>Low-latency video streaming</strong> (zero/minimal buffering).</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Whiteboard Storage Estimation (10k Videos)</div>
+            <p style="font-family:'Courier New', monospace; font-size:12px; margin:2px 0;">
+                10k videos (~1 hr each): &nbsp;<code>720p: 10GB/hr</code> &bull; <code>1080p: 20GB/hr</code> &bull; <code>1440p: 30GB/hr</code> &bull; <em>(Transcript: 4K = 40GB/hr)</em><br>
+                <strong>Total:</strong> <code>40GB * 10k = 400k GB = 400TB</code>
+            </p>
+            <p class="small-note" style="margin:2px 0 0 0;"><em>Source Note:</em> The whiteboard lists 720p/1080p/1440p as 10/20/30 GB/hr and then multiplies <code>40GB * 10k = 400TB</code> (matching the transcript's 40GB/hr for 1 hour of 4K video).</p>
+        </div>
+
+        <h2 class="section">2. Identify Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:12.5px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>User Metadata</code> (subscription)</span>
+            <span>3. <code>Video</code></span>
+            <span>4. <code>Video Metadata &amp; Static Image</code> (thumbnails)</span>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. API Designing (Step 3)</h2>
+        <ol style="font-size:12.8px; line-height:19px;">
+            <li><code>POST /v1/user/register</code> + <code>(login/logout/fetch)</code> &mdash; register user (pass name, userId, password in body); verbally note login/logout/update.</li>
+            <li><code>GET /v1/subscription/plans</code> &rarr; <code>All subscription plans</code>.</li>
+            <li><code>POST /v1/subscriptions {postbody: userDetails, payment details}</code> &mdash; opt into a plan.</li>
+            <li><code>GET: /v1/videos/search?q={name}</code> &rarr; <code>List&lt;VideoId (Partial)&gt; list :Pagination</code> (partial info: thumbnail, short desc, title + <strong>Pagination</strong>).</li>
+            <li><code>GET: /api/v1/videos/{videoId}</code> &rarr; <code>return the video details (json)</code>.</li>
+            <li><code>GET: /api/v1/videos/{videoId}/play</code> &rarr; <code>start the video</code>.</li>
+        </ol>
+
+        <h2 class="section">4. High-Level Design (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <p>At <strong>200M users</strong>, we use Microservices behind an <strong>API Gateway + Load Balancer (Round Robin)</strong>. Note that <strong><code>Uploader</code></strong> is used only by Netflix's internal backend team (not end users). <em>(Transcript also notes <code>Subscription Svc</code> &rarr; <code>Payment Gateway</code> &amp; <code>User DB</code> in HLD.)</em></p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 215" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a4h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <!-- Clients -->
+                <rect x="16" y="42" width="58" height="30" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="16" y="80" width="58" height="30" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <rect x="16" y="118" width="58" height="30" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="45" y="168" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">clients</text>
+
+                <line x1="74" y1="57" x2="112" y2="82" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <line x1="74" y1="95" x2="112" y2="95" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <line x1="74" y1="133" x2="112" y2="108" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+
+                <!-- API Gateway -->
+                <rect x="116" y="34" width="114" height="128" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="173" y="60" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="124" y="80" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- Routing</text>
+                <text x="124" y="94" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="124" y="108" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">- Authorization &amp;</text>
+                <text x="124" y="120" font-family="Courier New, monospace" font-size="8.5" fill="#4a5f7a">  Authentication</text>
+
+                <!-- 3 Services -->
+                <line x1="230" y1="74" x2="296" y2="48" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <line x1="230" y1="98" x2="296" y2="104" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <line x1="230" y1="122" x2="296" y2="162" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+
+                <rect x="300" y="32" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="353" y="52" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="300" y="88" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="353" y="108" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="300" y="146" width="106" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="353" y="166" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Play Svc</text>
+
+                <!-- DBs + Blob Storage -->
+                <line x1="406" y1="48" x2="462" y2="42" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <ellipse cx="506" cy="40" rx="38" ry="20" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="506" y="44" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+
+                <line x1="406" y1="104" x2="462" y2="104" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <ellipse cx="506" cy="104" rx="40" ry="24" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="506" y="101" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">video</text>
+                <text x="506" y="114" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">metadata</text>
+
+                <line x1="406" y1="162" x2="546" y2="162" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <ellipse cx="596" cy="162" rx="44" ry="24" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="596" y="166" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Blob storage</text>
+                <text x="646" y="156" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">- video files</text>
+                <text x="646" y="170" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a">- image files</text>
+
+                <!-- Uploader -->
+                <rect x="572" y="14" width="94" height="30" rx="6" fill="#fff" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="619" y="33" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Uploader</text>
+                <line x1="600" y1="44" x2="542" y2="88" stroke="#8c1c1c" stroke-width="1.4" marker-end="url(#a4h)"/>
+                <line x1="619" y1="44" x2="604" y2="134" stroke="#8c1c1c" stroke-width="1.4" marker-end="url(#a4h)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. LLD Part A &mdash; User, Subscription, Search &amp; Manifest Cache</h2>
+
+        <h3 class="subsection">A. User Service (MySQL + JWT)</h3>
+        <ul>
+            <li><strong>DB: MySQL</strong> (relational, consistent). Schema: <code>User (userId, name, email, password, subscription status, expire Date)</code>.</li>
+            <li>On login, validates credentials &rarr; returns a <strong>JWT token</strong> &rarr; API Gateway authenticates all future calls using this JWT.</li>
+        </ul>
+
+        <h3 class="subsection">B. Subscription &amp; Payment Flow (Event-Driven via Kafka)</h3>
+        <ul>
+            <li><strong>Subscription DB (MySQL):</strong> Stores plans: <code>(subscriptionId, name, price, validity, currency)</code>.</li>
+            <li>User picks a plan &rarr; <strong>Subscription Svc</strong> calls <strong>Payment Svc</strong> &rarr; <strong>Payment Gateway</strong> (3rd party).</li>
+            <li><strong>Payment DB (MySQL):</strong> Consistent record of every payment (success or failure): <code>(paymentId, userId, status, subscriptionId, amount, currency, timestamp)</code>.</li>
+            <li>On payment acknowledgement, <strong>Subscription Svc</strong> publishes an event to <strong>Kafka</strong>:
+                <ol>
+                    <li><strong>Consumer &rarr; User DB:</strong> Updates <code>subscription status</code> and <code>expire Date</code>.</li>
+                    <li><strong>Notification Svc:</strong> Sends confirmation/failure notification to the user.</li>
+                </ol>
+            </li>
+        </ul>
+
+        <h3 class="subsection">C. Search Service + Video DB (MongoDB) + Redis</h3>
+        <ul>
+            <li><strong>Video DB: MongoDB</strong> &mdash; why? Different content (movies vs multi-episode series vs playlists) has varying metadata schemas. Stores <code>title, description, metadata, manifest file</code>.</li>
+            <li><strong>Search Svc &rarr; Elasticsearch:</strong> Optimized text/genre search; synced from <code>Video DB</code> via <strong>CDC</strong>.</li>
+            <li><strong>Redis Cache:</strong> Placed in front of <code>Video DB</code> so when <strong>Play Svc</strong> fetches a video's <strong>manifest file</strong>, it hits Redis instead of querying MongoDB repeatedly (cuts initial video load time!).</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Video Processing &amp; Adaptive Streaming</h2>
+        <p><strong>Why can't Play Svc just download the video from S3?</strong> A 1-hour 4K movie is <strong>~40 GB</strong> (a 2.5-hour movie is <strong>~100 GB</strong>). No mobile network can download 100 GB on click! And if network speed fluctuates, the video must switch quality (4K &harr; 480p) without buffering.</p>
+
+        <h3 class="subsection">1. Backend Video Processing Pipeline (Before Publishing)</h3>
+        <ol>
+            <li><strong>Uploader &rarr; S3:</strong> Backend team uploads raw video + image thumbnails to <strong>S3</strong>, and metadata to <strong>Video DB</strong>.</li>
+            <li><strong>Chunker:</strong> Picks up the new video from S3 and splits it into small <strong>2&ndash;10 second segments</strong> (e.g., a 30s video &rarr; three 10s segments; a 20-min video &rarr; 120 segments). It also generates the <strong>Manifest File</strong> (<code>.m3u8</code> for HLS or <code>.mpd</code> for DASH) listing segment sequence &amp; quality playlists, and saves it in <strong>Video DB</strong>.</li>
+            <li><strong>Kafka &rarr; Video Encoder:</strong> Chunker pushes segments to <strong>Kafka</strong> for processing. The <strong>Video Encoder</strong> encodes them in <strong>H.264 / H.265</strong> (format <code>.mp4</code> or <code>.ts</code>), compresses each segment into <strong>multiple bitrates/resolutions</strong> (<code>480p, 720p, 1080p, 4K</code>), and saves all compressed chunks back into <strong>S3</strong>.</li>
+        </ol>
+
+        <h3 class="subsection">2. How Adaptive Bitrate Streaming Works (Keyframes / I-Frames)</h3>
+        <div class="box" style="font-size:12.5px; line-height:19px;">
+            <strong style="color:#8c1c1c;">Step-by-Step Walkthrough (10s Segments, Keyframe at 6th Second):</strong><br>
+            &bull; User clicks Play &rarr; <code>Play Svc</code> returns the <strong>Manifest File</strong> (from Redis/MongoDB) to the Client.<br>
+            &bull; <strong>t = 0s:</strong> Client measures bandwidth (e.g., <strong>2 Mbps</strong>) &rarr; requests <strong>Segment 1 (2K)</strong> from <strong>CDN</strong>.<br>
+            &bull; <strong>t = 6s (Keyframe / I-frame):</strong> Switching happens <em>only</em> at keyframes! Client re-checks bandwidth (still 2 Mbps) &rarr; pre-fetches <strong>Segment 2 (2K)</strong>.<br>
+            &bull; <strong>t = 12s (Next Keyframe):</strong> Bandwidth jumps to <strong>10 Mbps</strong> &rarr; client pre-fetches <strong>Segment 3 (4K)</strong>! Segments stitch seamlessly with <strong>zero buffering</strong>.
+        </div>
+
+        <h3 class="subsection">3. CDN (Edge Caching for Video Chunks &amp; Manifests)</h3>
+        <p>Instead of every 6-second chunk request traveling all the way through Load Balancer &rarr; Play Svc &rarr; S3, <strong>regional CDNs</strong> sit close to users caching popular video chunks &amp; manifest files. <strong>In case of a CDN cache miss, the CDN fetches from S3 and caches it.</strong></p>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">7. Complete Whiteboard Diagram (Low / Deep Dive Design)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 420" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a4d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- CDN -->
+                <ellipse cx="145" cy="48" rx="34" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="145" y="53" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CDN</text>
+                <text x="184" y="42" font-family="Courier New, monospace" font-size="8" fill="#4a5f7a">- Manifest file</text>
+                <text x="184" y="53" font-family="Courier New, monospace" font-size="8" fill="#4a5f7a">- video chunks</text>
+                <text x="145" y="16" font-family="Courier New, monospace" font-size="8" fill="#8c1c1c" text-anchor="middle">incase of miss, update with S3 storage</text>
+
+                <!-- Clients -->
+                <rect x="14" y="140" width="44" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="14" y="172" width="44" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="14" y="204" width="44" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <line x1="36" y1="140" x2="118" y2="62" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="58" y1="168" x2="122" y2="66" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="58" y1="204" x2="132" y2="70" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+
+                <line x1="58" y1="152" x2="110" y2="178" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4h)"/>
+                <line x1="58" y1="184" x2="110" y2="184" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4h)"/>
+                <line x1="58" y1="216" x2="110" y2="194" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4h)"/>
+
+                <!-- Load Balancing + API Gateway -->
+                <rect x="114" y="128" width="90" height="126" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="159" y="148" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load Balancing +</text>
+                <text x="159" y="161" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">API Gateway</text>
+                <text x="120" y="176" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Routing</text>
+                <text x="120" y="187" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="120" y="198" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Authorization &amp;</text>
+                <text x="120" y="208" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">  Authentication</text>
+                <text x="120" y="219" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- Round Robin</text>
+
+                <text x="108" y="276" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#1e3a5f">Stream Protocol:</text>
+                <text x="108" y="287" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- HLS (HTTP Live Streaming)</text>
+                <text x="108" y="298" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- DASH (Dynamic Adaptive)</text>
+
+                <!-- 4 Services -->
+                <line x1="204" y1="150" x2="248" y2="96" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="204" y1="175" x2="248" y2="150" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="204" y1="200" x2="248" y2="206" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="204" y1="226" x2="248" y2="294" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+
+                <rect x="252" y="80" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="294" y="98" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="252" y="136" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="294" y="154" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="252" y="192" width="84" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="294" y="210" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Play Svc</text>
+
+                <rect x="242" y="280" width="96" height="28" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="290" y="298" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Subscription Svc</text>
+
+                <!-- User DB -->
+                <line x1="336" y1="90" x2="394" y2="66" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <ellipse cx="430" cy="60" rx="34" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="430" y="64" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User DB</text>
+                <text x="412" y="16" font-family="Courier New, monospace" font-size="7.5" fill="#1e3a5f">User (mysql): name, email, pwd,</text>
+                <text x="412" y="27" font-family="Courier New, monospace" font-size="7.5" fill="#1e3a5f">subscription status, expire Date</text>
+
+                <!-- Elastic Search + CDC + Video Metadata + Redis -->
+                <line x1="336" y1="146" x2="386" y2="128" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <ellipse cx="426" cy="124" rx="38" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="426" y="121" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic</text>
+                <text x="426" y="133" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Search</text>
+
+                <line x1="490" y1="124" x2="466" y2="124" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a4d)"/>
+                <text x="478" y="114" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CDC</text>
+
+                <ellipse cx="530" cy="124" rx="38" ry="22" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="530" y="121" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">video</text>
+                <text x="530" y="133" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">metadata</text>
+                <text x="520" y="72" font-family="Courier New, monospace" font-size="7.5" fill="#2f6b3a">Video DB (MongoDB): title, desc,</text>
+                <text x="520" y="82" font-family="Courier New, monospace" font-size="7.5" fill="#2f6b3a">dynamic schema, manifest file</text>
+
+                <line x1="336" y1="204" x2="404" y2="194" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <ellipse cx="436" cy="192" rx="30" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="436" y="196" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <line x1="464" y1="184" x2="508" y2="144" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <text x="344" y="232" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- send manifest file in response</text>
+
+                <!-- Uploader, S3, Chunker, Kafka, Video Encoder -->
+                <rect x="614" y="90" width="76" height="26" rx="5" fill="#fff" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="652" y="107" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Uploader</text>
+                <line x1="614" y1="106" x2="568" y2="120" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <line x1="636" y1="116" x2="544" y2="188" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+
+                <ellipse cx="514" cy="212" rx="34" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="514" y="217" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <text x="488" y="244" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">- video &amp; image files</text>
+
+                <line x1="548" y1="204" x2="574" y2="192" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="578" y="176" width="60" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="608" y="192" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Chunker</text>
+                <line x1="596" y1="176" x2="554" y2="144" stroke="#2f6b3a" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <text x="578" y="160" font-family="Courier New, monospace" font-size="7" fill="#2f6b3a">save manifest</text>
+
+                <line x1="638" y1="188" x2="660" y2="188" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="664" y="176" width="54" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="691" y="192" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+
+                <line x1="691" y1="200" x2="691" y2="236" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="634" y="240" width="94" height="26" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="681" y="257" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">video encoder</text>
+                <line x1="634" y1="250" x2="546" y2="220" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <text x="580" y="278" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">.mp4/.ts (H.264, H.265)</text>
+                <text x="580" y="288" font-family="Courier New, monospace" font-size="7.2" fill="#4a5f7a">480p, 720p, 1080p, 4K</text>
+
+                <!-- Subscription -> Kafka -> Consumer & Notification -->
+                <line x1="338" y1="294" x2="378" y2="294" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="382" y="282" width="56" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="410" y="298" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+
+                <line x1="438" y1="294" x2="472" y2="294" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="476" y="282" width="66" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="509" y="298" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">consumer</text>
+                <text x="550" y="298" font-family="Courier New, monospace" font-size="7.5" fill="#2f6b3a">&rarr; updates User DB</text>
+
+                <line x1="422" y1="306" x2="466" y2="342" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <rect x="470" y="336" width="94" height="24" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="517" y="352" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+
+                <!-- Payment Svc, Gateway, Payment DB -->
+                <line x1="290" y1="308" x2="290" y2="338" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a4d)"/>
+                <rect x="248" y="342" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="290" y="358" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+
+                <line x1="290" y1="366" x2="290" y2="386" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a4d)"/>
+                <rect x="236" y="390" width="108" height="24" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="290" y="406" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <line x1="332" y1="354" x2="380" y2="354" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a4d)"/>
+                <ellipse cx="418" cy="354" rx="34" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="418" y="358" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+                <text x="372" y="386" font-family="Courier New, monospace" font-size="7.5" fill="#4a5f7a">Payment (mysql): paymentId, userId, status, subscriptionId</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">8. Streaming Protocols: DASH vs HLS (Whiteboard Table)</h2>
+        <p>The two main Adaptive Bitrate Streaming protocols are <strong>HLS</strong> (HTTP Live Streaming) and <strong>DASH</strong> (Dynamic Adaptive Streaming over HTTP). <strong>DASH</strong> is preferred by Netflix, Prime Video, and Hotstar:</p>
+
+        <table style="font-size:12px;">
+            <thead>
+                <tr>
+                    <th style="width:22%;">Feature</th>
+                    <th style="width:40%;">DASH</th>
+                    <th style="width:38%;">HLS</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Manifest Format</strong></td>
+                    <td><code>.mpd</code> (Media Presentation Description)</td>
+                    <td><code>.m3u8</code> (Playlist)</td>
+                </tr>
+                <tr>
+                    <td><strong>Segment Format</strong></td>
+                    <td><code>.mp4</code> (Fragmented MP4 - fMP4) or <code>.ts</code></td>
+                    <td><code>.ts</code> (Transport Stream) or <code>.m4s</code> (fMP4)</td>
+                </tr>
+                <tr>
+                    <td><strong>Bitrate Switching Control</strong></td>
+                    <td><strong>More flexible</strong> (Client can pre-fetch multiple segments)</td>
+                    <td><strong>More sequential</strong> (Client loads one segment at a time)</td>
+                </tr>
+                <tr>
+                    <td><strong>Default Keyframe Interval</strong></td>
+                    <td>Usually <strong>2s &ndash; 4s</strong></td>
+                    <td>Usually <strong>6s &ndash; 10s</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>Segment Loading</strong></td>
+                    <td>Can fetch <strong>multiple bitrates</strong> at once</td>
+                    <td>Loads <strong>only one bitrate</strong> at a time</td>
+                </tr>
+                <tr>
+                    <td><strong>Latency</strong></td>
+                    <td><strong>Lower latency</strong> (DASH LL supports <strong>1&ndash;3s</strong> delay)</td>
+                    <td><strong>Higher latency</strong> (HLS LL supports <strong>2&ndash;6s</strong> delay)</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Client-Side Adaptive Switching Flow</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 100" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <rect x="14" y="24" width="160" height="44" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="94" y="43" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Seg 1 (2K) [0s-10s]</text>
+                <text x="94" y="59" font-family="Kalam, cursive" font-size="11" fill="#8c1c1c" text-anchor="middle">Bandwidth: 2 Mbps</text>
+
+                <line x1="174" y1="46" x2="226" y2="46" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="200" y="38" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">6s I-frame</text>
+
+                <rect x="228" y="24" width="160" height="44" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="308" y="43" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Seg 2 (2K) [10s-20s]</text>
+                <text x="308" y="59" font-family="Kalam, cursive" font-size="11" fill="#8c1c1c" text-anchor="middle">Bandwidth: 2 Mbps</text>
+
+                <line x1="388" y1="46" x2="444" y2="46" stroke="#2f6b3a" stroke-width="1.6"/>
+                <text x="416" y="38" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">12s I-frame</text>
+
+                <rect x="446" y="24" width="180" height="44" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="536" y="43" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Seg 3 (4K) [20s-30s]</text>
+                <text x="536" y="59" font-family="Kalam, cursive" font-size="11" fill="#2f6b3a" text-anchor="middle">Bandwidth: 10 Mbps!</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">9. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component</th>
+                    <th style="width:24%;">Tech / Format</th>
+                    <th style="width:52%;">Purpose</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>User &amp; Subscription DBs</strong></td>
+                    <td>MySQL</td>
+                    <td>Relational, consistent user profiles, plans, &amp; payment history.</td>
+                </tr>
+                <tr>
+                    <td><strong>Subscription Events</strong></td>
+                    <td>Kafka + Consumer</td>
+                    <td>Async update of <code>User DB</code> (status/expiry) + <code>Notification Svc</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Video Metadata DB</strong></td>
+                    <td>MongoDB + Redis</td>
+                    <td>Flexible schema across movies/shows; Redis caches manifest files.</td>
+                </tr>
+                <tr>
+                    <td><strong>Search</strong></td>
+                    <td>Elasticsearch + CDC</td>
+                    <td>Fast title/genre search synced from MongoDB via CDC.</td>
+                </tr>
+                <tr>
+                    <td><strong>Video Processing</strong></td>
+                    <td>S3 &rarr; Chunker &rarr; Kafka &rarr; Encoder &rarr; S3</td>
+                    <td>Splits into <code>2&ndash;10s</code> chunks, generates <code>.mpd</code>/<code>.m3u8</code> manifest, encodes H.264/H.265 at <code>480p..4K</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Delivery</strong></td>
+                    <td>CDN + DASH/HLS</td>
+                    <td>Edge-caches chunks/manifests (S3 on miss); adaptive bitrate at keyframes.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>200M users</strong> | <strong>10k videos</strong> (~<strong>1 hr</strong> each)<br>
+                &bull; Storage: <code>40GB * 10k = 400TB</code> (1 hr 4K = ~40GB; 2.5 hr = ~100GB)<br>
+                &bull; Chunks: <strong>2&ndash;10s</strong> (demo: 10s segment, keyframe at 6s)<br>
+                &bull; Bandwidth demo: <strong>2 Mbps</strong> (2K) &rarr; <strong>10 Mbps</strong> (4K)<br>
+                &bull; DASH LL: <strong>1&ndash;3s</strong> | HLS LL: <strong>2&ndash;6s</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>Indentify</code>, <code>refference</code>, <code>product title</code> (carried over), <code>4. Low/Deep Dive</code> (should be <code>5.</code>).<br>
+                &bull; Captions: <code>MDP</code>=.mpd, <code>AGLS</code>=HLS, <code>shanka</code>=Chunker, <code>round roment</code>=Round Robin, <code>I frame</code>=Keyframe.<br>
+                &bull; <strong>Added note:</strong> Board shows <code>720p/1080p/1440p</code> as 10/20/30 GB/hr then multiplies <code>40GB * 10k = 400TB</code> (40GB matches transcript's 4K size).
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 4 &bull; OTT Platform (Netflix / Prime / Hotstar) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 19: Online Learning Platform (Udemy / Coursera)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture18.html">Prev: Cloud Storage (Google Drive)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 19 &mdash; Online Learning Platform (Udemy / Coursera)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture20.html">Next: Email Delivery (Gmail) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Online Learning &amp; Teaching Platform (EdTech &mdash; Udemy / Coursera)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 19 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture19.txt</code> + Whiteboard</div>
+
+        <p><strong>What is an EdTech Platform?</strong> A global marketplace of on-demand online courses where instructors upload videos, quizzes, and assignments, moderators review/publish them, and students purchase/enroll and learn. <em>(Author note: Asked in a similar flavor during the speaker's Google &amp; Microsoft interviews!)</em></p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (Student + Instructor)</strong>
+                <p style="font-size:10.8px; font-weight:bold; color:#1e3a8a; margin:3px 0 2px 0;">Student Side:</p>
+                <ol style="margin-top:0; padding-left:18px; font-size:11.2px; line-height:15px;">
+                    <li>Create account in application.</li>
+                    <li>Browse, search, and filter courses by category, difficulty, rating, price.</li>
+                    <li>Enroll in courses (free/paid), track progress &amp; completion status.</li>
+                    <li>Assessment system with quizzes &amp; assignments.</li>
+                    <li>Review and rating system for courses.</li>
+                </ol>
+                <p style="font-size:10.8px; font-weight:bold; color:#065f46; margin:4px 0 2px 0;">Instructor Side:</p>
+                <ol start="6" style="margin-top:0; padding-left:18px; font-size:11.2px; line-height:15px;">
+                    <li>Instructor onboarding &amp; verification (KYC).</li>
+                    <li>Create courses with videos, quizzes, assignments, and resources (reviewed by admin/moderator before publish).</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Scale:</strong> Handle <strong>100K+ courses</strong> and <strong>millions of enrolled students</strong>.</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <br>&bull; <strong>Availability &gt;&gt; Consistency</strong> for website browsing, course publishing (goes through moderator review anyway), &amp; video streaming.
+                        <br>&bull; <strong>Highly Consistent</strong> for <strong>payments and course enrollment</strong> (access must be granted at 0s after purchase!).</li>
+                    <li><strong>Large Files:</strong> Support large 1-hour+ video files &amp; assignments.</li>
+                    <li><strong>Latency:</strong> Video streaming latency <strong>&lt; 2 sec (startup time)</strong>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; 3. API Designing</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (5)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:16px;">
+                    <li><strong>User / Instructor</strong></li>
+                    <li><strong>Course</strong></li>
+                    <li><strong>Payment</strong></li>
+                    <li><strong>Review</strong></li>
+                    <li><strong>Progress</strong></li>
+                </ul>
+            </div>
+            <div class="box" style="font-family:monospace; font-size:9.6px; line-height:13.8px;">
+                <strong style="font-family:sans-serif; color:#1e3a8a;">Step 3: API Designing (Skip in 45-min interview unless asked)</strong>
+                <br><strong>Courses:</strong>
+                <br><code>GET /courses?query=&amp;category=&amp;price=&amp;rating=&amp;level=&amp;sort=</code>
+                <br><code>GET /courses/{courseId}</code> | <code>POST /instructor/courses</code>
+                <br><code>POST /instructor/courses/{courseId}/publish</code>
+                <br><strong>Enrollments:</strong>
+                <br><code>POST /courses/{courseId}/enroll</code> (free enroll)
+                <br><code>GET /me/entitlements?courseId=...</code> | <code>GET /me/enrollments</code>
+                <br><strong>Progress:</strong>
+                <br><code>POST /progress/events</code> (batched) | <code>GET /me/courses/{courseId}/progress</code>
+            </div>
+        </div>
+
+        <h2 class="section">4. High Level Design (HLD)</h2>
+        <div class="tree-wrap" style="padding:6px;">
+            <svg width="700" height="235" viewBox="0 0 700 235" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr19" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <!-- Students -->
+                <rect x="8" y="34" width="52" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="62" width="52" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="90" width="52" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="118" width="52" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="146" width="52" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="34" y="182" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">users/students</text>
+
+                <!-- Left GW -->
+                <rect x="92" y="36" width="66" height="130" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="125" y="94" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="125" y="107" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="60" y1="43" x2="90" y2="60" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="60" y1="71" x2="90" y2="80" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="60" y1="99" x2="90" y2="99" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="60" y1="127" x2="90" y2="118" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="60" y1="155" x2="90" y2="138" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+
+                <!-- Left Services -->
+                <rect x="192" y="8" width="90" height="22" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="237" y="22" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">User Svc</text>
+
+                <rect x="192" y="36" width="90" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="237" y="47" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Comment &amp; Review</text>
+                <text x="237" y="56" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="192" y="66" width="90" height="24" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="237" y="77" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Course Search</text>
+                <text x="237" y="86" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="192" y="96" width="90" height="24" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+                <text x="237" y="107" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Video Playback</text>
+                <text x="237" y="116" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="192" y="126" width="90" height="24" rx="5" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.2"/>
+                <text x="237" y="137" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">User Progress</text>
+                <text x="237" y="146" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="192" y="156" width="90" height="24" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="237" y="167" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Enrollment</text>
+                <text x="237" y="176" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="192" y="186" width="90" height="24" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.2"/>
+                <text x="237" y="197" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Payment</text>
+                <text x="237" y="206" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- GW -> Services -->
+                <line x1="158" y1="54" x2="190" y2="20" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="70" x2="190" y2="48" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="86" x2="190" y2="78" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="102" x2="190" y2="108" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="118" x2="190" y2="138" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="136" x2="190" y2="168" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="158" y1="154" x2="190" y2="198" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+
+                <!-- Middle DBs -->
+                <ellipse cx="362" cy="18" rx="34" ry="13" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.3"/>
+                <text x="362" y="22" text-anchor="middle" font-size="9" font-weight="bold" fill="#0369a1">UserDB</text>
+
+                <ellipse cx="362" cy="60" rx="38" ry="15" fill="#fff7ed" stroke="#9a3412" stroke-width="1.3"/>
+                <text x="362" y="64" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#9a3412">Course DB</text>
+
+                <ellipse cx="362" cy="102" rx="34" ry="15" fill="#fee2e2" stroke="#991b1b" stroke-width="1.3"/>
+                <text x="362" y="106" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#991b1b">Blob</text>
+
+                <ellipse cx="362" cy="138" rx="36" ry="14" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.3"/>
+                <text x="362" y="136" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">Progress</text>
+                <text x="362" y="146" text-anchor="middle" font-size="8" font-weight="bold" fill="#6b21a8">DB</text>
+
+                <ellipse cx="362" cy="172" rx="52" ry="15" fill="#ecfdf5" stroke="#065f46" stroke-width="1.3"/>
+                <text x="362" y="170" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#065f46">Course Enrollement</text>
+                <text x="362" y="180" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#065f46">DB</text>
+
+                <ellipse cx="362" cy="210" rx="40" ry="15" fill="#fff7ed" stroke="#9a3412" stroke-width="1.3"/>
+                <text x="362" y="214" text-anchor="middle" font-size="9" font-weight="bold" fill="#9a3412">Payment DB</text>
+
+                <line x1="282" y1="19" x2="326" y2="18" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="48" x2="324" y2="57" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="78" x2="324" y2="65" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="108" x2="326" y2="104" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="138" x2="324" y2="138" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="168" x2="308" y2="170" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="194" x2="314" y2="182" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+                <line x1="282" y1="202" x2="320" y2="208" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19)"/>
+
+                <!-- Right Side: Instructor -->
+                <rect x="444" y="48" width="84" height="28" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="486" y="60" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Catalog</text>
+                <text x="486" y="70" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="444" y="96" width="84" height="28" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="486" y="108" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Media Uploader</text>
+                <text x="486" y="118" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <line x1="444" y1="62" x2="402" y2="60" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="444" y1="108" x2="398" y2="104" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+
+                <rect x="558" y="42" width="60" height="86" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="588" y="80" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="588" y="93" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="558" y1="74" x2="530" y2="64" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="558" y1="98" x2="530" y2="108" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+
+                <rect x="642" y="48" width="48" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="642" y="76" width="48" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="642" y="104" width="48" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="666" y="140" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">instructor</text>
+
+                <line x1="642" y1="57" x2="620" y2="70" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="642" y1="85" x2="620" y2="85" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+                <line x1="642" y1="113" x2="620" y2="100" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 19: Udemy / Coursera</div>
+        <div class="page-number">Page 1 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Design (LLD) &mdash; Full Architecture Diagram (Verified)</h2>
+        <div class="tree-wrap" style="padding:5px;">
+            <svg width="705" height="470" viewBox="0 0 705 470" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr19d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- CDN & s3 top-left -->
+                <ellipse cx="78" cy="54" rx="28" ry="15" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.4"/>
+                <text x="78" y="58" text-anchor="middle" font-size="10" font-weight="bold" fill="#854d0e">CDN</text>
+                <text x="122" y="34" text-anchor="middle" font-size="10" font-weight="bold" fill="#991b1b">s3</text>
+                <line x1="94" y1="42" x2="112" y2="32" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr19d)"/>
+
+                <!-- Students -->
+                <rect x="6" y="92" width="46" height="17" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="116" width="46" height="17" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="140" width="46" height="17" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="164" width="46" height="17" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="6" y="188" width="46" height="17" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <text x="29" y="222" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">users/students</text>
+
+                <line x1="36" y1="92" x2="62" y2="68" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Left LB & API GW -->
+                <rect x="78" y="88" width="58" height="144" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="107" y="152" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="107" y="164" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="52" y1="100" x2="76" y2="110" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="52" y1="124" x2="76" y2="130" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="52" y1="148" x2="76" y2="150" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="52" y1="172" x2="76" y2="170" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="52" y1="196" x2="76" y2="192" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Top User Svc + UserDB + Uidai -->
+                <ellipse cx="222" cy="36" rx="30" ry="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.3"/>
+                <text x="222" y="40" text-anchor="middle" font-size="9" font-weight="bold" fill="#0369a1">UserDB</text>
+
+                <rect x="292" y="14" width="44" height="22" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+                <text x="314" y="29" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#92400e">Uidai</text>
+
+                <rect x="234" y="64" width="66" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="267" y="80" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">User Svc</text>
+
+                <line x1="252" y1="64" x2="232" y2="50" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="280" y1="64" x2="306" y2="38" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="98" x2="232" y2="80" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Student Services Column -->
+                <rect x="170" y="98" width="84" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="212" y="109" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Comment &amp; Review</text>
+                <text x="212" y="118" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="128" width="84" height="24" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="212" y="139" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Course Search</text>
+                <text x="212" y="148" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="158" width="84" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="212" y="169" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Assignment</text>
+                <text x="212" y="178" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="188" width="84" height="24" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+                <text x="212" y="199" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Video Playback</text>
+                <text x="212" y="208" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="218" width="84" height="24" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="212" y="229" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Enrollment</text>
+                <text x="212" y="238" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="256" width="70" height="24" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.2"/>
+                <text x="205" y="267" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Payment</text>
+                <text x="205" y="276" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="170" y="316" width="66" height="26" rx="5" fill="#fff1f2" stroke="#be123c" stroke-width="1.2"/>
+                <text x="203" y="328" text-anchor="middle" font-size="8" font-weight="bold" fill="#be123c">Payment</text>
+                <text x="203" y="338" text-anchor="middle" font-size="8" font-weight="bold" fill="#be123c">gateway</text>
+                <text x="203" y="352" text-anchor="middle" font-size="7.5" fill="#475569">(covered in video17)</text>
+
+                <rect x="148" y="366" width="76" height="24" rx="5" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.2"/>
+                <text x="186" y="377" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">User Progress</text>
+                <text x="186" y="386" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- Left GW -> Services -->
+                <line x1="136" y1="118" x2="168" y2="110" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="138" x2="168" y2="140" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="158" x2="168" y2="170" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="178" x2="168" y2="198" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="196" x2="168" y2="226" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="136" y1="212" x2="168" y2="262" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="126" y1="232" x2="160" y2="364" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Middle: Course DB, Elastic Search, Aggregator CDC, Quiz DB, S3, Course Enrollment DB -->
+                <ellipse cx="386" cy="100" rx="38" ry="15" fill="#fff7ed" stroke="#9a3412" stroke-width="1.4"/>
+                <text x="386" y="104" text-anchor="middle" font-size="9" font-weight="bold" fill="#9a3412">Course DB</text>
+
+                <rect x="276" y="128" width="54" height="24" rx="5" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+                <text x="303" y="139" text-anchor="middle" font-size="8" font-weight="bold" fill="#854d0e">Elastic</text>
+                <text x="303" y="148" text-anchor="middle" font-size="8" font-weight="bold" fill="#854d0e">Search</text>
+
+                <rect x="352" y="128" width="64" height="22" rx="4" fill="#fff" stroke="#475569" stroke-width="1"/>
+                <text x="384" y="138" text-anchor="middle" font-size="7" font-weight="bold" fill="#1e293b">Aggregator CDC</text>
+                <text x="384" y="146" text-anchor="middle" font-size="7" font-weight="bold" fill="#1e293b">pipeline</text>
+
+                <ellipse cx="366" cy="168" rx="30" ry="13" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.3"/>
+                <text x="366" y="172" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#0369a1">Quiz DB</text>
+
+                <ellipse cx="366" cy="200" rx="30" ry="14" fill="#fee2e2" stroke="#991b1b" stroke-width="1.4"/>
+                <text x="366" y="204" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#991b1b">S3</text>
+                <text x="434" y="216" text-anchor="middle" font-size="6.8" fill="#334155">- videos (chunks), thumbnails, attachments</text>
+
+                <ellipse cx="366" cy="240" rx="54" ry="15" fill="#ecfdf5" stroke="#065f46" stroke-width="1.3"/>
+                <text x="366" y="239" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#065f46">Course Enrollement</text>
+                <text x="366" y="248" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#065f46">DB</text>
+
+                <!-- Connections to Middle DBs -->
+                <line x1="254" y1="110" x2="346" y2="100" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="254" y1="140" x2="274" y2="140" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="384" y1="128" x2="384" y2="116" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="352" y1="139" x2="332" y2="139" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="254" y1="170" x2="334" y2="168" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="254" y1="200" x2="334" y2="200" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="254" y1="208" x2="314" y2="235" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="254" y1="232" x2="310" y2="240" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Right Side: Admin/Moderator + Instructor -> Right GW -->
+                <rect x="646" y="76" width="50" height="16" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="1.1"/>
+                <text x="671" y="69" text-anchor="middle" font-size="8" font-weight="bold" fill="#991b1b">admin/moderator</text>
+
+                <rect x="646" y="102" width="50" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="646" y="124" width="50" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <rect x="646" y="146" width="50" height="16" rx="3" fill="#fff" stroke="#334155" stroke-width="1.1"/>
+                <text x="671" y="176" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">instructor</text>
+
+                <rect x="562" y="84" width="54" height="92" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="589" y="126" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="589" y="138" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="646" y1="84" x2="618" y2="96" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="646" y1="110" x2="618" y2="114" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="646" y1="132" x2="618" y2="132" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="646" y1="154" x2="618" y2="152" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Right Services: Catalog Svc, Course Moderator Svc, Media Uploader Svc -->
+                <rect x="466" y="90" width="68" height="24" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="500" y="101" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Catalog</text>
+                <text x="500" y="110" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="460" y="134" width="76" height="24" rx="5" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.2"/>
+                <text x="498" y="145" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#6b21a8">Course moderator</text>
+                <text x="498" y="154" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#6b21a8">Svc</text>
+
+                <rect x="462" y="182" width="74" height="24" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+                <text x="499" y="193" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Media Uploader</text>
+                <text x="499" y="202" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- Right GW -> Services (including User Svc!) -->
+                <path d="M 562 96 Q 440 48 302 74" fill="none" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="562" y1="112" x2="536" y2="104" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="562" y1="138" x2="538" y2="146" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="562" y1="162" x2="538" y2="190" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Right Services -> DBs/S3 -->
+                <line x1="466" y1="98" x2="426" y2="98" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="466" y1="108" x2="394" y2="160" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <line x1="460" y1="138" x2="416" y2="110" stroke="#6b21a8" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="460" y1="148" x2="398" y2="166" stroke="#6b21a8" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="460" y1="156" x2="396" y2="194" stroke="#6b21a8" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <line x1="462" y1="194" x2="398" y2="198" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Payment DB + Outbox/CDC + Kafka + Permission Sync + Notification -->
+                <ellipse cx="308" cy="296" rx="40" ry="15" fill="#fff7ed" stroke="#9a3412" stroke-width="1.4"/>
+                <text x="308" y="300" text-anchor="middle" font-size="9" font-weight="bold" fill="#9a3412">Payment DB</text>
+                <text x="292" y="274" text-anchor="middle" font-size="7.2" fill="#334155">- single atomic db</text>
+                <text x="292" y="282" text-anchor="middle" font-size="7.2" fill="#334155">transaction</text>
+                <text x="308" y="321" text-anchor="middle" font-size="7.2" fill="#334155">- payment | - payment_outlook</text>
+
+                <line x1="205" y1="280" x2="205" y2="314" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="240" y1="274" x2="274" y2="288" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <rect x="382" y="286" width="54" height="22" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="409" y="301" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#92400e">kafka</text>
+                <line x1="348" y1="296" x2="380" y2="296" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <rect x="458" y="248" width="84" height="22" rx="5" fill="#ecfdf5" stroke="#065f46" stroke-width="1.2"/>
+                <text x="500" y="258" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#065f46">Permission Sync</text>
+                <text x="500" y="267" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#065f46">Svc</text>
+
+                <!-- Permission Sync Svc -> kafka (read) & -> Course Enrollment DB (write) -->
+                <line x1="472" y1="270" x2="438" y2="288" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="458" y1="256" x2="420" y2="244" stroke="#065f46" stroke-width="1.1" marker-end="url(#arr19d)"/>
+
+                <rect x="382" y="330" width="66" height="22" rx="5" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.2"/>
+                <text x="415" y="340" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Notification</text>
+                <text x="415" y="349" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Svc</text>
+                <line x1="412" y1="308" x2="414" y2="328" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+
+                <!-- Bottom User Progress Flow -->
+                <rect x="256" y="400" width="54" height="22" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                <text x="283" y="415" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#92400e">kafka</text>
+
+                <ellipse cx="404" cy="408" rx="36" ry="15" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.3"/>
+                <text x="404" y="406" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#6b21a8">Progress</text>
+                <text x="404" y="416" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#6b21a8">DB</text>
+
+                <rect x="286" y="440" width="84" height="24" rx="5" fill="#fff" stroke="#475569" stroke-width="1.2"/>
+                <text x="328" y="451" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">user tracking</text>
+                <text x="328" y="460" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#1e293b">consumer svc</text>
+
+                <line x1="224" y1="386" x2="254" y2="404" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="224" y1="376" x2="368" y2="404" stroke="#6b21a8" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="312" y1="440" x2="294" y2="424" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+                <line x1="364" y1="440" x2="386" y2="422" stroke="#1e293b" stroke-width="1" marker-end="url(#arr19d)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">All Database Schemas (From Whiteboard)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:10px; line-height:13.5px;">
+                <strong><code>User</code>:</strong> <code>userId</code>, <code>name</code>, <code>email/Phone</code>, <code>password(encrypted)</code>, <code>status</code>, <code>..metadata</code>.
+                <br><strong><code>instructor_profile</code>:</strong> <code>userId</code>, <code>name</code>, <code>verification_status</code> (via <strong>UIDAI</strong> / Aadhaar / PAN), <code>email/Phone</code>, <code>password(encrypted)</code>, <code>avg_rating</code>, <code>students_count</code>, <code>course_count</code>, <code>status</code>, <code>..metadata</code>.
+                <br><strong><code>courses</code>:</strong> <code>course_id (PK)</code>, <code>owner_instructor_id</code>, <code>title</code>, <code>description</code>, <code>category_id</code>, <code>level (BEGINNER/INTERMEDIATE/ADVANCED)</code>, <code>thumbnail_url</code>, <code>promo_video_asset_id</code>, <code>status (DRAFT/IN_REVIEW/PUBLISHED/REJECTED/ARCHIVED)</code>, <code>..metadata</code>.
+                <br><strong><code>course_pricing</code>:</strong> <code>course_id (PK/FK)</code>, <code>price_amount</code>, <code>currency</code>.
+                <br><strong><code>course_stats (denormalized)</code>:</strong> <code>course_id</code>, <code>avg_rating</code>, <code>rating_count</code>, <code>..metadata</code>.
+            </div>
+            <div class="box" style="font-size:10px; line-height:13.5px;">
+                <strong><code>quizzes</code>:</strong> <code>quiz_id (PK)</code>, <code>course_id</code>, <code>lesson_id</code>, <code>title</code>, <code>status</code>, <code>pass_score</code>.
+                <br><strong><code>questions</code>:</strong> <code>question_id (PK)</code>, <code>quiz_id</code> (1-to-N), <code>type (MCQ/MULTI_SELECT/TRUE_FALSE/TEXT)</code>, <code>points</code>, <code>..metadata</code>.
+                <br><strong><code>Access</code> (Enrollment DB):</strong> <code>access_id (PK)</code>, <code>user_id</code>, <code>course_id</code>, <code>scope_type (LIFETIME/SUBSCRIPTION)</code>, <code>status (ACTIVE/REVOKED/EXPIRED)</code>, <code>purchase_date</code>, <code>..metadata</code>.
+                <br><strong><code>Orders</code> (Payment DB):</strong> <code>order_id (PK)</code>, <code>user_id</code>, <code>currency</code>, <code>amount_total</code>, <code>status</code>, <code>..metadata</code> (+ <code>payment</code>, <code>payment_outlook</code>).
+                <br><strong><code>progress (mysql)</code>:</strong> <code>user_id</code>, <code>course_id</code>, <code>video_id (if lesson is video)</code>, <code>duration_sec</code>, <code>max_position_sec (max watched point)</code>, <code>last_position_sec (resume)</code>, <code>completed (bool)</code>, <code>..metadata</code>.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 19: Udemy / Coursera</div>
+        <div class="page-number">Page 2 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Details &mdash; Key Flows &amp; Interview Follow-Ups</h2>
+
+        <h3 class="subsection">A. Search Precomputation (<code>Aggregator CDC pipeline</code> + <code>Elastic Search</code>)</h3>
+        <p style="font-size:11.6px; line-height:16px;">Students filter courses by title (full-text), category, difficulty, rating, and price &mdash; which live across normalized tables (<code>courses</code>, <code>course_pricing</code>, <code>course_stats</code>). Joining them at query time is too slow! Instead, an <strong>Aggregator CDC pipeline</strong> listens to <code>Course DB</code> changes, joins/denormalizes them into a single JSON document, and pushes it to <strong>Elastic Search</strong> (Lucene) for sub-second search.</p>
+
+        <h3 class="subsection">B. Instructor Upload, Moderation &amp; Video Playback (CDN + Manifest)</h3>
+        <ul style="margin-top:4px; padding-left:18px; font-size:11.5px; line-height:16px;">
+            <li><strong>Course Creation &amp; Media:</strong> <code>Catalog Svc</code> saves course metadata in <code>Course DB</code> &amp; quizzes in <code>Quiz DB</code>. <code>Media Uploader Svc</code> uploads videos (chunked/transcoded into multiple resolutions like 4K/720p/480p as in Lecture 4 OTT &amp; Lecture 18 Drive), thumbnails, and attachments to <strong>S3</strong> via signed URLs. <em>(Interview tip: ask if you need to detail chunking; usually interviewer says skip!)</em></li>
+            <li><strong>Admin/Moderator Review:</strong> Before publishing globally, <code>Course moderator Svc</code> inspects <code>Course DB</code>, <code>Quiz DB</code>, and <code>S3</code> for policy/vulgarity checks, then flips status from <code>IN_REVIEW</code> &rarr; <code>PUBLISHED</code>.</li>
+            <li><strong>Video Playback + CDN:</strong> <code>Video Playback Svc</code> checks <code>Course Enrollement DB</code> (is user authorized?) &rarr; returns a <strong>manifest file</strong>. Client fetches chunks from local <strong>CDN</strong> (&lt;2s startup latency); on CDN miss, CDN pulls from <code>S3</code>.</li>
+        </ul>
+
+        <h3 class="subsection">C. Atomic Payment + Outbox/Outlook Pattern (<code>Payment DB</code> &rarr; <code>Kafka</code> &rarr; <code>Permission Sync Svc</code>)</h3>
+        <p style="font-size:11.5px; line-height:16px;">If <code>Payment Svc</code> updates <code>Payment DB</code> and separately updates <code>Course Enrollement DB</code>, one could fail (user pays but doesn't get course access!). Writing directly to Kafka also risks data loss if Kafka crashes. <strong>Solution:</strong> <code>Payment Svc</code> does a <strong>single atomic DB transaction</strong> updating both <code>payment</code> and <code>payment_outlook</code> tables in <code>Payment DB</code>. A CDC pipeline publishes <code>payment_outlook</code> events to <code>Kafka</code> &rarr; <code>Notification Svc</code> emails/texts receipt AND <code>Permission Sync Svc</code> writes course access into <code>Course Enrollement DB</code>.</p>
+
+        <h3 class="subsection">D. User Progress Tracking (10s Heartbeats &rarr; Kafka &rarr; 1-min Batch)</h3>
+        <p style="font-size:11.5px; line-height:16px;">While watching a video, the frontend sends progress heartbeats every <strong>10&ndash;15 seconds</strong> to <code>User Progress Svc</code>, which dumps them into <code>Kafka</code> (avoiding heavy DB writes). <code>user tracking consumer svc</code> runs a batch job every <strong>1 minute</strong>, taking only the <strong>latest timestamp</strong> and updating <code>Progress DB (MySQL)</code>. On next login, <code>User Progress Svc</code> reads <code>last_position_sec</code> directly from <code>Progress DB</code> to resume playback.</p>
+
+        <div class="callout">
+            <strong>Real Interview Follow-Up (Google / Microsoft &mdash; Enterprise Multi-Tenant Udemy):</strong>
+            <ol style="margin:3px 0 0 18px; font-size:11.3px; line-height:15.5px;">
+                <li><strong>Org Onboarding &amp; Custom Landing Pages:</strong> Add an Org Onboarding Svc; store per-org UI templates as JSON and render based on SSO header (e.g., Walmart vs Microsoft see different landing pages).</li>
+                <li><strong>Tenant Data Isolation:</strong> Don't mix Microsoft &amp; Walmart courses in one shared table &mdash; use <strong>sharding / partitioning</strong> by <code>tenant_id</code> / organization.</li>
+                <li><strong>Dedicated Org URLs (Networking):</strong> Give each enterprise its own dedicated URL using <strong>subdomains</strong> (e.g., <code>microsoft.udemy.com</code>) and <strong>subnets</strong>.</li>
+            </ol>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 19: Udemy / Coursera</div>
+        <div class="page-number">Page 3 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section" id="cheatsheet">Quick Cheat Sheet &amp; Source Flags</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Flow / Component</th>
+                    <th>Tech / Pattern</th>
+                    <th>Key Design Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Course Search</strong></td>
+                    <td><code>Course DB</code> &rarr; <code>Aggregator CDC</code> &rarr; <code>Elastic Search</code></td>
+                    <td>Pre-joins normalized tables (courses, pricing, stats) for fast multi-filter search</td>
+                </tr>
+                <tr>
+                    <td><strong>Paid Enrollment</strong></td>
+                    <td>Atomic DB txn (<code>payment</code> + <code>payment_outlook</code>) &rarr; CDC &rarr; Kafka</td>
+                    <td>Prevents "paid but no access" inconsistency; guarantees <code>Permission Sync Svc</code> grants access</td>
+                </tr>
+                <tr>
+                    <td><strong>Video Streaming</strong></td>
+                    <td><code>Video Playback Svc</code> &rarr; Manifest + <code>CDN</code> &rarr; <code>S3</code></td>
+                    <td>Checks <code>Course Enrollement DB</code> first; CDN achieves &lt;2s startup latency</td>
+                </tr>
+                <tr>
+                    <td><strong>Progress Tracking</strong></td>
+                    <td>10s heartbeats &rarr; <code>Kafka</code> &rarr; 1-min batch consumer &rarr; MySQL</td>
+                    <td>Prevents DB write overload; saves only latest <code>last_position_sec</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Enterprise Follow-up</strong></td>
+                    <td>SSO + JSON templates + Tenant Sharding + Subdomain/Subnet</td>
+                    <td>Supports B2B orgs (Microsoft/Walmart) with isolated data &amp; custom portals</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:12px;">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Key Numbers to Remember</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <code>100K+ courses</code>, <code>millions</code> of students</li>
+                    <li><strong>Video Startup Latency:</strong> <code>&lt; 2 sec</code></li>
+                    <li><strong>Progress Heartbeat:</strong> Every <code>10&ndash;15 sec</code> from frontend</li>
+                    <li><strong>Consumer Batch:</strong> Every <code>1 min</code> to <code>Progress DB</code></li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Whiteboard typos:</strong> <code>Course Enrollement DB</code> (double <code>l</code>), <code>payment_outlook</code> (Outbox pattern — transcript also calls it "outlook design pattern"), <code>video17</code> (Lecture 17).</li>
+                    <li><strong>Transcript ASR quirks:</strong> "100,000 crores" (meant 100K courses, matching whiteboard), "ethics/tech" (EdTech), "UDI/UDAI" (UIDAI), "video 70" (video 17).</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 19: Udemy / Coursera</div>
+        <div class="page-number">Page 4 of 4</div>
+    </div>
+</body>
+
+</html>

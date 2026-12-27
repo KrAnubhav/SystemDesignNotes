@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 12: Stock Broker Trading App (Zerodha / Groww / Upstox)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture11.html">Prev: Ride Sharing (Uber)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 12 &mdash; Stock Trading Platform (Zerodha / Groww)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture13.html">Next: Social Media (Facebook) &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Stock Trading Platform (Zerodha / Groww / Upstox)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 12 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture12.txt</code> + Whiteboard</div>
+
+        <p><strong>Broker vs Exchange:</strong> A <strong>Stock Broker</strong> (Zerodha, Groww, Upstox) is an online commission-free platform for trading and monitoring stocks. We treat the <strong>Stock Exchange (NSE / BSE)</strong> as a <strong>black box</strong> &mdash; actual stock matching/allocation happens on the Exchange via paid APIs.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (5)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+                    <li>User <strong>registration, login, and KYC verification</strong>.</li>
+                    <li>View <strong>real-time stock prices</strong> &amp; <strong>historical data</strong> (days/weeks/years).</li>
+                    <li>Place, modify, and cancel <strong>market &amp; limit orders</strong> with accurate status updates.</li>
+                    <li>Provide a <strong>watchlist</strong> with real-time updates.</li>
+                    <li>Dashboard to track <strong>holdings, trade history, PnL, and performance insights</strong>.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+                    <li><strong>Scale:</strong> High-frequency trades, <strong>millions of users</strong>, <strong>8&ndash;10k stocks</strong> (India NSE/BSE has ~5&ndash;6k).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Consistency &gt;&gt; Availability</strong> (a wrong balance, duplicate trade, or stale price causes huge financial losses!). <em>But</em> viewing stock prices should be <strong>highly available</strong>.</li>
+                    <li><strong>Latency:</strong> Order placement <strong>&lt; 100ms</strong>; market data (updated stock value) <strong>&lt; 50ms</strong> (achievable since brokers are regional, e.g., all servers in India!).</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:12.5px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Stock</code></span>
+            <span>3. <code>Order</code></span>
+            <span>4. <code>Trade</code></span>
+            <span>5. <code>Portfolio</code></span>
+            <span>6. <code>Watchlist</code></span>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. API Designing (Step 3 &mdash; All 6 Modules / 20 Endpoints)</h2>
+        <p class="small-note"><em>Interview Tip:</em> You won't have time to design all 20 endpoints in 45 min! Focus on <strong>Market Data</strong> &amp; <strong>Trading</strong> (plus Portfolio if time allows) and ask your interviewer which area to prioritize.</p>
+
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:10.5px; line-height:15.5px;">
+            <div class="box">
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">Users:</strong><br>
+                1. <code>POST /auth/signup</code><br>
+                2. <code>POST /auth/login</code><br>
+                3. <code>POST /auth/verify-kyc</code><br><br>
+
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">Market Data:</strong><br>
+                1. <code>GET /api/v1/stocks</code> <span style="color:#4a5f7a;"># List all (pagination)</span><br>
+                2. <code>WS /api/v1/stocks/{symbol}</code> <span style="color:#4a5f7a;"># Live details</span><br>
+                3. <code>GET /api/v1/stocks/{symbol}/history</code><br><br>
+
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">Funds:</strong><br>
+                1. <code>POST /api/v1/funds/deposit</code><br>
+                2. <code>POST /api/v1/funds/withdraw</code><br>
+                3. <code>GET /api/v1/funds/history</code>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">Trading:</strong><br>
+                1. <code>POST /api/v1/orders</code> <span style="color:#4a5f7a;"># Place buy/sell</span><br>
+                2. <code>GET /api/v1/orders</code> <span style="color:#4a5f7a;"># List user orders</span><br>
+                3. <code>GET /api/v1/orders/{order_id}</code> <span style="color:#4a5f7a;"># Status</span><br>
+                4. <code>DELETE /api/v1/orders/{order_id}</code> <span style="color:#4a5f7a;"># Cancel</span><br><br>
+
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">Portfolio (userId in header):</strong><br>
+                1. <code>GET /api/v1/portfolio</code><br>
+                2. <code>GET /api/v1/portfolio/holdings</code><br>
+                3. <code>GET /api/v1/portfolio/positions</code><br>
+                4. <code>GET /api/v1/portfolio/performance</code><br><br>
+
+                <strong style="color:#8c1c1c; font-family:'Kalam', cursive; font-size:12px;">WatchList:</strong><br>
+                1. <code>GET /api/v1/watchlists</code><br>
+                2. <code>POST /api/v1/watchlists</code><br>
+                3. <code>POST /api/v1/watchlists/{watchlistId}/symbols</code>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">4. High-Level Designing (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 265" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a12h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="14" y="46" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="70" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="94" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="14" y="118" width="52" height="18" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="40" y="152" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/client</text>
+
+                <line x1="66" y1="55" x2="108" y2="78" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+                <line x1="66" y1="79" x2="108" y2="88" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+                <line x1="66" y1="103" x2="108" y2="98" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+                <line x1="66" y1="127" x2="108" y2="108" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+
+                <rect x="112" y="40" width="96" height="114" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="160" y="64" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB+API Gateway</text>
+                <text x="120" y="82" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="120" y="93" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="120" y="104" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Routing</text>
+                <text x="120" y="115" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">- Round-Robin</text>
+
+                <!-- 6 Services -->
+                <rect x="276" y="4" width="110" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="331" y="19" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kyc verification</text>
+
+                <rect x="276" y="34" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="50" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+                <line x1="331" y1="34" x2="331" y2="27" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <rect x="276" y="70" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="86" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Price Tracker Svc</text>
+
+                <rect x="276" y="106" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="122" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">WatchList Svc</text>
+
+                <rect x="276" y="142" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="158" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Svc</text>
+
+                <rect x="276" y="178" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="194" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Portfolio Svc</text>
+
+                <rect x="276" y="214" width="110" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="331" y="230" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+
+                <line x1="208" y1="62" x2="272" y2="46" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="208" y1="78" x2="272" y2="82" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="208" y1="94" x2="272" y2="118" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="208" y1="110" x2="272" y2="154" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="208" y1="126" x2="272" y2="190" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="208" y1="142" x2="272" y2="226" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <!-- DBs + Validator + Payment Gateway + Exchange -->
+                <ellipse cx="470" cy="34" rx="34" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="470" y="38" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <line x1="386" y1="44" x2="434" y2="36" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <ellipse cx="470" cy="118" rx="36" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="470" y="122" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Watch DB</text>
+                <line x1="386" y1="118" x2="432" y2="118" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <rect x="424" y="142" width="84" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="466" y="157" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Validator</text>
+                <line x1="386" y1="154" x2="422" y2="154" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <ellipse cx="470" cy="188" rx="36" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="470" y="192" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order DB</text>
+                <line x1="386" y1="162" x2="434" y2="184" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+                <line x1="386" y1="190" x2="432" y2="190" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <ellipse cx="470" cy="226" rx="38" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="470" y="230" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+                <line x1="386" y1="226" x2="430" y2="226" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <rect x="412" y="246" width="110" height="18" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="467" y="259" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+                <line x1="386" y1="234" x2="412" y2="250" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12h)"/>
+
+                <!-- Exchange (NSE/BSE) -->
+                <rect x="596" y="64" width="88" height="106" rx="8" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.8"/>
+                <text x="640" y="108" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Exchange</text>
+                <text x="640" y="126" font-family="Courier New, monospace" font-size="9.5" fill="#2f6b3a" text-anchor="middle">(NSE/BSE)</text>
+
+                <line x1="386" y1="82" x2="592" y2="96" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+                <line x1="508" y1="150" x2="592" y2="128" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a12h)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">User, KYC &amp; Payment Services</h3>
+        <ul>
+            <li><strong>User &amp; KYC:</strong> 3rd-party KYC provider (or licensed UIDAI integration) handles sensitive Aadhaar/PAN/signature docs and returns <code>isKYCVerified</code> (boolean) to <code>UserDB (Postgres)</code>. If PAN/Aadhaar are stored, they must be <strong>encrypted</strong>.</li>
+            <li><strong>Payment Svc:</strong> Calls <code>Payment Gateway</code> and logs every deposit/withdrawal in <code>Payment DB (Postgres)</code>.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">5. LLD Part A &mdash; Live Price Tracking &amp; Historical Data</h2>
+
+        <h3 class="subsection">Why WebSockets (Not Polling or SSE) Between Exchange &harr; Broker &harr; Client?</h3>
+        <ul>
+            <li><strong>Polling every 1s?</strong> Hits paid Exchange APIs nonstop (API licenses cost crores!) &rarr; way too expensive.</li>
+            <li><strong>SSE (90% of YouTube videos say SSE, but real exchanges use WebSockets!):</strong> SSE is server&rarr;client only. Whenever a user adds/removes a stock symbol to watch (e.g., watching ICICI, then adding Reliance), SSE forces closing &amp; reopening a new connection! With a <strong>bidirectional WebSocket</strong>, clients dynamically subscribe/unsubscribe on the <em>same</em> persistent pipe.</li>
+            <li><strong>400&ndash;500 symbols per WebSocket:</strong> For 5,000 NSE/BSE stocks, <strong>Exchange Gateway</strong> (reverse proxy) opens ~<strong>10 WebSockets</strong> at <strong>9:15 AM</strong> and subscribes to <em>all</em> stocks so historical data is saved even if nobody is watching a stock!</li>
+        </ul>
+
+        <h3 class="subsection">Price Pipeline: Kafka &rarr; InfluxDB (&lt; T0) + Redis PubSub (&ge; T0)</h3>
+        <ol>
+            <li><code>Exchange</code> &rarr; <code>Exchange Gateway</code> &rarr; <strong>Kafka (<code>stock_price</code>)</strong> (buffers massive market-hours stream).</li>
+            <li><strong>Price Ingester Svc</strong> consumes <code>stock_price</code> and writes to TWO places:
+                <ul>
+                    <li><strong>InfluxDB (Time-Series DB):</strong> Stores past stock prices (e.g., 9:15 AM &rarr; 12:00 PM / weeks ago).</li>
+                    <li><strong>Redis PubSub:</strong> Holds &amp; broadcasts <strong>LTP (Last Traded Price)</strong> in real time (<strong>&lt; 50ms</strong>).</li>
+                </ul>
+            </li>
+            <li><strong>Websocket Gateway</strong> (with <strong>session stickiness</strong>) &harr; <strong>Price Tracker Svc</strong>: fetches historical <code>&lt; T0</code> from <code>InfluxDB</code> + subscribes to live symbols on <code>Redis PubSub</code>.</li>
+            <li><strong>WatchList Svc:</strong> Reads user watchlists from <code>Watch DB (Postgres)</code> and calls <code>Price Tracker Svc</code> for live prices.</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; High-Frequency Orders, Validator, Trade DB &amp; PnL</h2>
+
+        <h3 class="subsection">1. Buffering &amp; Validating Orders (Protecting Paid Exchange APIs!)</h3>
+        <ol>
+            <li>All buy/sell/modify/cancel orders enter <strong>Kafka (<code>raw orders</code>)</strong> to handle high-frequency bursts.</li>
+            <li><strong>Validator</strong> consumes <code>raw orders</code> and runs <strong>5 checks</strong> (talking to <code>UserDB</code> &amp; <code>Payment DB</code>): <strong>(1) KYC check</strong>, <strong>(2) Account Status</strong>, <strong>(3) Fund &amp; Margin Validation</strong>, <strong>(4) Time &amp; Session</strong> (is market open?), and emits to <strong><code>verified orders</code></strong> or <strong><code>rejected orders</code></strong>. <em>Why?</em> Every Exchange hit costs money!</li>
+            <li><strong>Order Svc</strong> consumes <em>both</em> <code>rejected</code> &amp; <code>verified</code> orders, saves them to <strong>Order DB (Postgres)</strong> (<code>status = pending</code>, <code>trade_id = null</code>), notifies user via <code>Notification Svc</code>, and sends verified orders to <code>Exchange Gateway &rarr; Exchange</code>.</li>
+        </ol>
+
+        <h3 class="subsection">2. Market vs Limit Orders, Partial Fills &amp; Why <code>Trade DB</code> != <code>Order DB</code></h3>
+        <ul>
+            <li><strong>Partial Fills &amp; Limit Orders:</strong> Buying 20 Reliance shares may fill 5 now and 15 after 10 min (or a limit order fills 20 min later). Exchange sends async updates to <strong>Kafka (<code>order_status</code>)</strong> &rarr; <strong>Order Tracker Svc</strong> updates <code>Order DB</code> (<code>trade_id</code>, <code>status</code>), updates <strong>Trade DB</strong>, and alerts <code>Notification Svc</code>.</li>
+            <li><strong>Why a separate <code>Trade DB</code>?</strong> <code>Order DB</code> has validator-rejected orders too; <strong><code>Trade DB</code></strong> stores <em>only</em> orders that reached the Exchange (accepted/failed) for <strong>end-of-day (EOD) reconciliation</strong> with the Exchange!</li>
+            <li><strong>Portfolio Svc (PnL):</strong> Reads executed trades from <code>Trade DB</code> + fetches live prices from <code>Price Tracker Svc</code> to compute <strong>PnL</strong>.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">7. Complete Whiteboard Diagram (5. Deep Dive / Low Level)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 460" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a12d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients + Gateways -->
+                <rect x="8" y="144" width="36" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="166" width="36" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="188" width="36" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="210" width="36" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <rect x="8" y="232" width="36" height="16" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.2"/>
+                <text x="26" y="264" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users/client</text>
+
+                <!-- Outer Gateway Container wrapping LB+API Gateway and Websocket Gateway -->
+                <rect x="78" y="116" width="78" height="196" rx="12" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.6"/>
+                <rect x="85" y="124" width="64" height="86" rx="7" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="117" y="142" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB+API GW</text>
+                <text x="89" y="158" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="89" y="168" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Rate Limiting</text>
+                <text x="89" y="178" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Routing, RR</text>
+
+                <rect x="85" y="218" width="64" height="84" rx="7" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="117" y="236" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Websocket</text>
+                <text x="117" y="246" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Gateway</text>
+                <text x="89" y="262" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- Auth &amp; Authz</text>
+                <text x="89" y="272" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a">- WS stickiness</text>
+
+                <line x1="44" y1="152" x2="75" y2="156" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="44" y1="174" x2="75" y2="174" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="44" y1="196" x2="75" y2="196" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="44" y1="218" x2="75" y2="238" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="44" y1="240" x2="75" y2="262" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a12d)"/>
+
+                <!-- Payment + User + KYC -->
+                <rect x="104" y="10" width="84" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="146" y="25" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+                <rect x="144" y="48" width="70" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="179" y="63" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+                <ellipse cx="254" cy="22" rx="30" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="254" y="26" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+                <text x="288" y="16" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">Payment(Postgres): userId,</text>
+                <text x="288" y="24" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">txnId, amt, curr, ts</text>
+                <line x1="130" y1="126" x2="162" y2="72" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="164" y1="48" x2="152" y2="34" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="200" y1="48" x2="232" y2="34" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+
+                <rect x="198" y="88" width="74" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.2"/>
+                <text x="235" y="103" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kyc verification</text>
+                <rect x="202" y="122" width="66" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="235" y="137" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+                <ellipse cx="316" cy="96" rx="28" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="316" y="100" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <text x="348" y="76" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">User(Postgres): userId, email,</text>
+                <text x="348" y="84" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">phone, isKYCVerified, pan/adhaar</text>
+                <line x1="150" y1="152" x2="200" y2="136" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="235" y1="122" x2="235" y2="112" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="268" y1="126" x2="294" y2="108" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+
+                <!-- Price Tracker (WS bidirectional) + InfluxDB + Redis PubSub + Price Ingester + Kafka + Exchange -->
+                <rect x="218" y="168" width="90" height="34" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="263" y="182" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Price Tracker Svc</text>
+                <text x="263" y="194" font-family="Courier New, monospace" font-size="6.8" fill="#8c1c1c" text-anchor="middle">(websocket Svc)</text>
+                <line x1="156" y1="174" x2="216" y2="178" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="186" y="170" font-family="Courier New, monospace" font-size="5.8" fill="#1e3a5f" text-anchor="middle">- user subscribe</text>
+                <line x1="216" y1="192" x2="158" y2="192" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="186" y="203" font-family="Courier New, monospace" font-size="6.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">WS</text>
+
+                <ellipse cx="412" cy="130" rx="34" ry="15" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="412" y="134" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">InfluxDB</text>
+                <text x="412" y="108" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a" text-anchor="middle">- past price of stock</text>
+                <line x1="308" y1="174" x2="384" y2="140" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="342" y="148" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a" text-anchor="middle">read price &lt; 0</text>
+
+                <ellipse cx="412" cy="186" rx="38" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="412" y="184" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis PubSub</text>
+                <text x="412" y="195" font-family="Courier New, monospace" font-size="6.2" fill="#8c1c1c" text-anchor="middle">-LTP of stocks</text>
+                <line x1="374" y1="186" x2="310" y2="186" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="342" y="198" font-family="Courier New, monospace" font-size="5.8" fill="#8c1c1c" text-anchor="middle">- subscribe symbols</text>
+
+                <rect x="484" y="118" width="76" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="522" y="134" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Price Ingester Svc</text>
+                <line x1="484" y1="130" x2="448" y2="130" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="500" y1="142" x2="446" y2="174" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="482" y="164" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">- update</text>
+
+                <rect x="492" y="184" width="54" height="26" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="519" y="201" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+                <line x1="522" y1="142" x2="520" y2="182" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="548" y="162" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">stock live</text>
+                <text x="548" y="170" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">updates</text>
+                <text x="519" y="220" font-family="Courier New, monospace" font-size="6.2" fill="#4a5f7a" text-anchor="middle">- stock_price, - order_status</text>
+
+                <!-- Exchange Gateway & Exchange -->
+                <rect x="580" y="156" width="56" height="82" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="608" y="194" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Exchange</text>
+                <text x="608" y="206" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Gateway</text>
+                <line x1="580" y1="196" x2="548" y2="196" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+
+                <rect x="672" y="156" width="60" height="82" rx="6" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.7"/>
+                <text x="702" y="194" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Exchange</text>
+                <text x="702" y="208" font-family="Courier New, monospace" font-size="7.5" fill="#2f6b3a" text-anchor="middle">(NSE/BSE)</text>
+                <line x1="636" y1="184" x2="670" y2="184" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <line x1="670" y1="192" x2="638" y2="192" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <line x1="636" y1="208" x2="670" y2="208" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <line x1="670" y1="216" x2="638" y2="216" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="654" y="176" font-family="Courier New, monospace" font-size="5.6" fill="#1e3a5f" text-anchor="middle">400-500 symbols/ws</text>
+
+                <!-- WatchList, Portfolio (-PnL Calculation -> Price Tracker), Trade DB -->
+                <rect x="218" y="232" width="78" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="257" y="247" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">WatchList Svc</text>
+                <line x1="150" y1="192" x2="216" y2="240" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="257" y1="232" x2="257" y2="204" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <ellipse cx="338" cy="242" rx="28" ry="13" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="338" y="246" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Watch DB</text>
+                <text x="370" y="240" font-family="Courier New, monospace" font-size="5.6" fill="#4a5f7a">Watch(userId,watchListId)</text>
+                <text x="370" y="248" font-family="Courier New, monospace" font-size="5.6" fill="#4a5f7a">List(watchListId,Symbols)</text>
+                <line x1="296" y1="242" x2="308" y2="242" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+
+                <rect x="204" y="290" width="78" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="243" y="306" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Portfolio Svc</text>
+                <line x1="150" y1="202" x2="202" y2="298" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <!-- Portfolio -> Price Tracker (-PnL Calculation) -->
+                <path d="M 204 294 Q 178 250 226 204" fill="none" stroke="#2f6b3a" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="210" y="284" font-family="Courier New, monospace" font-size="6" font-weight="bold" fill="#2f6b3a">-PnL Calculation</text>
+
+                <ellipse cx="348" cy="298" rx="30" ry="14" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="348" y="302" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Trade DB</text>
+                <line x1="282" y1="298" x2="316" y2="298" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="299" y="293" font-family="Courier New, monospace" font-size="6" fill="#1e3a5f" text-anchor="middle">-read</text>
+
+                <rect x="424" y="284" width="74" height="24" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="461" y="300" font-family="Kalam, cursive" font-size="8.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Tracker</text>
+                <line x1="504" y1="210" x2="466" y2="282" stroke="#8c1c1c" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="424" y1="296" x2="380" y2="296" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="402" y="280" font-family="Courier New, monospace" font-size="5.6" fill="#4a5f7a" text-anchor="middle">update status</text>
+
+                <!-- Bottom Kafka -> Validator -> Order Svc -> Order DB -> Notification -->
+                <rect x="234" y="352" width="54" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="261" y="368" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+                <line x1="150" y1="208" x2="232" y2="358" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="206" y="388" font-family="Courier New, monospace" font-size="5.8" fill="#8c1c1c">- raw orders</text>
+                <text x="206" y="396" font-family="Courier New, monospace" font-size="5.8" fill="#8c1c1c">- verified orders</text>
+                <text x="206" y="404" font-family="Courier New, monospace" font-size="5.8" fill="#8c1c1c">- rejected orders</text>
+
+                <rect x="276" y="410" width="70" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="311" y="425" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Validator</text>
+                <line x1="274" y1="376" x2="298" y2="408" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="276" y="442" font-family="Courier New, monospace" font-size="5.5" fill="#4a5f7a">KYC, Acct, Fund/Margin, Session, DB</text>
+
+                <rect x="366" y="352" width="74" height="24" rx="4" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="403" y="368" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Svc</text>
+                <line x1="288" y1="364" x2="364" y2="364" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="394" y="388" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a" text-anchor="middle">- consume rejected &amp; verified</text>
+                <line x1="440" y1="356" x2="580" y2="240" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a12d)"/>
+                <text x="536" y="294" font-family="Courier New, monospace" font-size="5.8" fill="#1e3a5f" text-anchor="middle">- place order in exchange</text>
+
+                <ellipse cx="484" cy="408" rx="34" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="484" y="412" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order DB</text>
+                <text x="524" y="396" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">Order: order_id, user_id, stock_id,</text>
+                <text x="524" y="405" font-family="Courier New, monospace" font-size="5.8" fill="#4a5f7a">order_type, price, qty, trade_id, status</text>
+                <line x1="422" y1="376" x2="462" y2="396" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="466" y1="308" x2="482" y2="392" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <text x="498" y="376" font-family="Courier New, monospace" font-size="5.6" fill="#4a5f7a">update status</text>
+
+                <rect x="580" y="338" width="84" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="622" y="353" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+                <line x1="440" y1="364" x2="578" y2="350" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+                <line x1="498" y1="300" x2="600" y2="336" stroke="#1e3a5f" stroke-width="1" marker-end="url(#a12d)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (SCHEMAS + FLOW) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Database Schemas (Whiteboard Reference)</h2>
+        <div class="two-col" style="font-family:'Courier New', monospace; font-size:11px; line-height:16px;">
+            <div class="box">
+                <strong style="color:#2f6b3a;">User (Postgres)</strong><br>
+                <code>userId, emailId, phoneNum, isKYCVerified, pan (Optional - encrypted), adhaar (Optional - encrypted), metadata</code><br><br>
+                <strong style="color:#2f6b3a;">Payment (Postgres)</strong><br>
+                <code>userId, transactionId, amount, currency, timestamp, ...metadata</code>
+            </div>
+            <div class="box">
+                <strong style="color:#2f6b3a;">Watch (Postgres) &amp; List</strong><br>
+                <code>Watch: userId, watchListId</code><br>
+                <code>List: watchListId, List&lt;Symbols&gt;</code><br><br>
+                <strong style="color:#2f6b3a;">Order &amp; Trade (Postgres)</strong><br>
+                <code>order_id, user_id, stock_id, order_type (market/limit), price, quantity, trade_id, status</code>
+            </div>
+        </div>
+
+        <h2 class="section" id="cheatsheet">9. Quick Revision Cheat Sheet</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Component</th>
+                    <th style="width:76%;">Key Takeaway</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>CAP Theorem</strong></td>
+                    <td><strong>Consistency &gt;&gt; Availability</strong> for trades/balances; <strong>High Availability</strong> for viewing stock prices.</td>
+                </tr>
+                <tr>
+                    <td><strong>WebSockets Everywhere</strong></td>
+                    <td>400&ndash;500 symbols/WS (~10 WS for 5k stocks at 9:15 AM) &amp; bidirectional client WS for dynamic watchlists.</td>
+                </tr>
+                <tr>
+                    <td><strong>InfluxDB + Redis PubSub</strong></td>
+                    <td><code>InfluxDB</code> serves historical prices (<code>&lt; T0</code>); <code>Redis PubSub</code> pushes live LTP (<code>&ge; T0</code>, &lt;50ms).</td>
+                </tr>
+                <tr>
+                    <td><strong>Validator (5 Checks)</strong></td>
+                    <td>KYC, Account Status, Fund &amp; Margin, Time &amp; Session, User/Payment DB &mdash; saves costly Exchange hits!</td>
+                </tr>
+                <tr>
+                    <td><strong>Order DB vs Trade DB</strong></td>
+                    <td><code>Order DB</code> logs all (incl. validator-rejected); <code>Trade DB</code> logs Exchange-reached trades for EOD reconciliation &amp; PnL.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:8px;">
+            <div class="box" style="font-size:12px; line-height:18px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Stocks: <strong>8&ndash;10k</strong> (5&ndash;6k in India) | <strong>400&ndash;500 symbols/WS</strong> (~10 WS)<br>
+                &bull; Latency: Order <strong>&lt; 100ms</strong> | Market data <strong>&lt; 50ms</strong><br>
+                &bull; Market open: <strong>9:15 AM</strong> (6-hour window)
+            </div>
+            <div class="box" style="font-size:12px; line-height:18px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typos: <code>Buy getting</code>=But getting, <code>adhaar</code>=Aadhaar, <code>Vadlidation</code>=Validation.<br>
+                &bull; Captions: <code>zeroda/group</code>=Zerodha/Groww, <code>QIC</code>=KYC, <code>UDI</code>=UIDAI, <code>n/b/BC</code>=NSE/BSE, <code>SSC</code>=SSE, <code>LTP/LIP</code>=LTP.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 12 &bull; Stock Trading Platform (Zerodha) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 6: Food Delivery Application (Zomato / Swiggy / Uber Eats)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture5.html">Prev: Hotel Booking (Airbnb)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 6 &mdash; Food Delivery (Zomato / Swiggy)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture7.html">Next: Proximity Search &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Food Delivery App (Zomato / Swiggy / Uber Eats)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 6 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture6.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Food Delivery App?</strong> An online platform allowing users to search nearby restaurants and order food online. Unlike earlier designs, this system has <strong>3 distinct Actors</strong>: <strong>1) User</strong>, <strong>2) Restaurant</strong>, and <strong>3) Driver (Delivery Partner)</strong>. <em>Interview Tip:</em> Clarify with your interviewer which actor(s) to focus on within 45&ndash;50 min (we cover all 3 here!).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (8)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12px; line-height:16.5px;">
+                    <li>User should be able to <strong>register / login</strong>.</li>
+                    <li><strong>List all nearby restaurants</strong> based on user location.</li>
+                    <li><strong>Search</strong> restaurants/hotels based on <strong>title and menu</strong>.</li>
+                    <li>Show all the <strong>menu</strong> in the restaurant display.</li>
+                    <li>Select item(s) in <strong>cart</strong>, make <strong>payment</strong>, confirm order.</li>
+                    <li>Once restaurant accepts, <strong>find nearby delivery partner</strong> (optimized delivery time).</li>
+                    <li>Once picked up, give <strong>almost real-time driver location</strong> to user.</li>
+                    <li>User gets <strong>notifications</strong> on all stages &amp; sees <strong>past orders</strong> in profile.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:12.5px; line-height:18px;">
+                    <li><strong>Scale:</strong> <strong>50M users</strong> and <strong>1M restaurants</strong> (<code>1M hotels</code> on board).</li>
+                    <li><strong>CAP Theorem:</strong>
+                        <ul>
+                            <li><strong>Highly Available:</strong> Searching &amp; browsing nearby restaurants.</li>
+                            <li><strong>Highly Consistent:</strong> Payments &amp; ordering food from restaurant.</li>
+                        </ul>
+                    </li>
+                    <li><strong>Actors:</strong> <code>User</code>, <code>Restaurant</code>, <code>Driver</code>.</li>
+                </ol>
+            </div>
+        </div>
+
+        <h2 class="section">2. Identify Core Entities (Step 2)</h2>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f; font-size:12.5px;">
+            <span>1. <code>User</code></span>
+            <span>2. <code>Restaurants</code></span>
+            <span>3. <code>FoodMenu</code></span>
+            <span>4. <code>Delivery Partner</code></span>
+            <span>5. <code>Payment</code></span>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">3. API Designing (Step 3 &mdash; All 8 Public Endpoints)</h2>
+        <ol style="font-size:12px; line-height:17.5px;">
+            <li><code>POST: /v1/users/register {PostBody: userMetaData} + (login/logout/update)</code></li>
+            <li><code>GET: /v1/restaurants/nearby?lat={lat}&amp;long={long}&amp;rad={radius} &rarr; List&lt;RestaurantId (Partial)&gt; : Pagination</code> (e.g., 5&ndash;10 km radius).</li>
+            <li><code>GET: /v1/restaurants/search?title={title}&amp;menuItem={item} &rarr; List&lt;RestaurantId (Partial)&gt; : Pagination</code></li>
+            <li><code>GET: /v1/restaurants/{id} &rarr; Restaurant MetaData + review</code></li>
+            <li><code>GET: /v1/restaurants/{id}/menu &rarr; List of menu available</code></li>
+            <li><code>POST /api/cart/items {PostBody: itemId+qty} + (update,delete item from cart): returns CartId</code> (also pass <code>restaurantId</code> in body &amp; <code>userId</code> in header!).</li>
+            <li><code>POST: /api/orders {PostBody: orderId} : return OrderId</code> (internally calls Payment Gateway; failed payments still create an order record marked <code>failed</code>).</li>
+            <li><code>GET /api/delivery/{orderId}/tracking</code> (returns prepared/dispatched/tracking status).</li>
+        </ol>
+
+        <h2 class="section">4. High-Level Design (Step 4 &mdash; Whiteboard Diagram)</h2>
+        <p class="small-note"><em>Note:</em> On the whiteboard, the 4th service box is labeled <code>OrderDB</code> by mistake &mdash; it is the <strong>Order Service</strong>. Restaurant &amp; Driver clients are added in LLD.</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 245" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="a6h" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <!-- Clients -->
+                <rect x="16" y="24" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="52" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="80" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="108" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <rect x="16" y="136" width="56" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+
+                <line x1="72" y1="35" x2="122" y2="75" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="72" y1="63" x2="122" y2="85" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="72" y1="91" x2="122" y2="95" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="72" y1="119" x2="122" y2="105" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="72" y1="147" x2="122" y2="115" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+
+                <rect x="126" y="34" width="110" height="126" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="181" y="102" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + Gateway</text>
+
+                <!-- Services -->
+                <line x1="236" y1="54" x2="306" y2="28" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="236" y1="78" x2="306" y2="72" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="236" y1="102" x2="306" y2="116" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <line x1="236" y1="128" x2="306" y2="160" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+
+                <rect x="310" y="12" width="112" height="28" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="366" y="30" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="310" y="56" width="112" height="28" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="366" y="74" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="310" y="100" width="112" height="28" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="366" y="118" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cart Svc</text>
+
+                <rect x="310" y="144" width="112" height="28" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="366" y="162" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Svc (DB)</text>
+
+                <rect x="310" y="182" width="112" height="24" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="366" y="198" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <rect x="296" y="214" width="144" height="26" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="368" y="231" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Driver Matching Svc</text>
+
+                <!-- DBs -->
+                <line x1="422" y1="26" x2="496" y2="26" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <ellipse cx="542" cy="26" rx="42" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="542" y="30" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+
+                <line x1="422" y1="70" x2="496" y2="70" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <ellipse cx="542" cy="70" rx="48" ry="18" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.5"/>
+                <text x="542" y="74" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">RestaurantsDB</text>
+
+                <line x1="422" y1="114" x2="496" y2="114" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <ellipse cx="542" cy="114" rx="42" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="542" y="118" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">CartDB</text>
+
+                <line x1="422" y1="158" x2="496" y2="158" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <ellipse cx="542" cy="158" rx="42" ry="18" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="542" y="162" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">OrderDB</text>
+
+                <line x1="542" y1="176" x2="440" y2="220" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6h)"/>
+                <line x1="440" y1="227" x2="498" y2="227" stroke="#1e3a5f" stroke-width="1.3" marker-end="url(#a6h)"/>
+                <ellipse cx="542" cy="227" rx="42" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.5"/>
+                <text x="542" y="231" font-family="Kalam, cursive" font-size="11" font-weight="bold" fill="#1e3a5f" text-anchor="middle">DriverDB</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. LLD Part A &mdash; User, Search, Restaurant/Menu &amp; Cart</h2>
+
+        <h3 class="subsection">A. User Service &amp; Authentication</h3>
+        <ul>
+            <li><strong>UserDB (PostgreSQL / MySQL):</strong> <code>(userId, email, password, address, ..metadata)</code>. Login verifies credentials &amp; issues a <strong>JWT token</strong> for subsequent calls.</li>
+        </ul>
+
+        <h3 class="subsection">B. Search Service + Elasticsearch + CDC + S3</h3>
+        <ul>
+            <li><strong>Why Elasticsearch?</strong> Just like Lecture 5, we need <em>both</em> location proximity search (nearby restaurants) AND text search (title + food menu item) &rarr; <strong>Elasticsearch</strong> handles both!</li>
+            <li><strong>RestaurantsDB (PostgreSQL):</strong> Relational link between Restaurant &amp; Menu:
+                <ul>
+                    <li><code>Restaurant (PostGres): restId, name, address, status (open/closed/maintenance), GeoLocation (Lat+Long)</code> (+ image URLs).</li>
+                    <li><code>Menu (PostGres): menuId, hotelId, title, description, imageUrl, category, price, ..metadata</code>.</li>
+                </ul>
+            </li>
+            <li><strong>CDC (Merge both tables):</strong> A CDC consumer merges <code>Restaurant</code> + <code>Menu</code> into a single document in <strong>Elasticsearch</strong>.</li>
+            <li><strong>S3 Blob Storage:</strong> Stores all <strong>restaurant images</strong> &amp; <strong>food images</strong>; DB stores only the S3 URLs.</li>
+        </ul>
+
+        <h3 class="subsection">C. Cart Service (1 Cart Per Restaurant!)</h3>
+        <ul>
+            <li><strong>CartDB (PostgreSQL):</strong> <code>(cartId, hotelId, userId, List&lt;Item&gt;(itemId+qty), ..metadata)</code>.</li>
+            <li><strong>Zomato/Swiggy Rule:</strong> You cannot mix items from two different restaurants! Storing <code>hotelId/restId</code> in the Cart ensures switching restaurants clears/creates a fresh cart.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD Part B &mdash; Order, Payment &amp; Restaurant Acceptance</h2>
+
+        <h3 class="subsection">1. Payment Flow</h3>
+        <ul>
+            <li><strong>Order Svc &rarr; Payment Svc &rarr; Payment Gateway:</strong> Captures card details, CVV, expiry; calls 3rd-party Payment Gateway.</li>
+            <li><strong>Payment DB (MySQL):</strong> Highly consistent record of every transaction (success or failed): <code>(paymentId, userId, orderId, amount, currency, timestamp)</code>.</li>
+        </ul>
+
+        <h3 class="subsection">2. Event-Driven Order Lifecycle (Kafka)</h3>
+        <p>Once payment succeeds, Order Svc must: (1) update <code>OrderDB</code>, (2) notify the User, and (3) notify the Restaurant. To avoid multi-phase commit failures, Order Svc publishes to <strong>Kafka</strong> (Topics: <code>order placed</code>, <code>orderRequest</code>, <code>orderAccepted</code>, <code>delivery partner assigned</code>):</p>
+        <ol>
+            <li><strong>Order Svc (Consumer) &rarr; OrderDB (PostgreSQL):</strong> <code>(orderId, userId, restaurantId, deliveryLoc(Lat+Long), items[], amount, currency, date, driverId)</code>.</li>
+            <li><strong>Notification Svc:</strong> Sends notifications to user at every stage.</li>
+            <li><strong>Restaurant Acceptance Svc &harr; Restaurant:</strong> Sends order request via <strong>HTTP / long polling</strong>. When the restaurant clicks <em>Accept</em>, it publishes <code>orderAccepted</code> to <strong>Kafka</strong> &rarr; updates <code>OrderDB</code> status &amp; triggers <strong>Driver Matching Svc</strong> (which reads unserved orders from Kafka).</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">7. LLD Part C &mdash; Driver Location, Matching &amp; Live Tracking</h2>
+
+        <h3 class="subsection">1. Idle Driver Location Ingestion (Kafka + Redis Write-Through + TTL)</h3>
+        <ul>
+            <li>Thousands of idle drivers (<code>Drivers (ideal)</code>) send GPS updates every <strong>10&ndash;20s</strong> (or 5&ndash;10s). Direct DB writes would crash the DB!</li>
+            <li><strong>Pipeline:</strong> Drivers &rarr; <code>Update Location</code> (via Kafka Gateway) &rarr; <strong>Kafka</strong> &rarr; <strong>Consumer Svc</strong> &rarr; <strong>Write-Through Caching</strong> to <strong>Redis</strong> (fast near-real-time reads!) + <strong>DriverDB (PostgreSQL)</strong> <code>(driverId, name, mobileNo, GeoLocation(Lat+Long))</code>.</li>
+            <li><strong>Offline Driver TTL:</strong> Each driver entry in Redis has a <strong>TTL (e.g., 10s)</strong>. If a driver loses network and stops pinging, Redis auto-expires them so they aren't assigned orders!</li>
+        </ul>
+
+        <h3 class="subsection">2. Driver Matching (Geohash) + Acceptance + Food Ready</h3>
+        <ul>
+            <li><strong>Driver Matching Svc</strong> reads unserved accepted orders from Kafka and uses <strong>Geohash (Proximity Search)</strong> on <strong>Redis</strong> to find nearby idle drivers (deep-dived in Lecture 7!).</li>
+            <li>It broadcasts to multiple nearby drivers; whoever accepts first via <strong>Order Confirmation Svc</strong> publishes <code>assignedDeliveryPartner</code> to <strong>Kafka</strong> &rarr; updates <code>driverId</code> in <code>OrderDB</code>.</li>
+            <li>When food preparation finishes, restaurant notifies via Kafka &rarr; <strong>Order Confirmation Svc</strong> alerts the assigned driver to pick up!</li>
+        </ul>
+
+        <h3 class="subsection">3. Live Tracking (WebSockets)</h3>
+        <p>Once assigned/picked up, the driver pings location every <strong>5&ndash;10s</strong> &rarr; <strong>WebSocket Manager</strong> (carefully opens/closes memory-heavy connections) &rarr; <strong>WebSocket Gateway</strong> &rarr; pushes live location to the <strong>User</strong>!</p>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 (FULL WHITEBOARD DIAGRAM) ============ -->
+    <div class="page">
+        <h2 class="section">8. Complete Whiteboard Diagram (5. Low Level Design)</h2>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 740 520" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:0 auto;">
+                <defs>
+                    <marker id="a6d" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <polygon points="0 0, 6 3, 0 6" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Users + LB + Gateway -->
+                <rect x="10" y="96" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="120" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="144" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="10" y="168" width="38" height="18" rx="3" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="29" y="202" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">users</text>
+
+                <line x1="48" y1="105" x2="72" y2="122" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <line x1="48" y1="129" x2="72" y2="132" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <line x1="48" y1="153" x2="72" y2="144" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <line x1="48" y1="177" x2="72" y2="156" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <rect x="76" y="88" width="76" height="106" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.7"/>
+                <text x="114" y="145" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">LB + Gateway</text>
+
+                <!-- 4 User Services -->
+                <line x1="152" y1="108" x2="202" y2="44" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <line x1="152" y1="130" x2="202" y2="100" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <line x1="152" y1="152" x2="202" y2="156" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <line x1="152" y1="174" x2="202" y2="212" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+
+                <rect x="206" y="28" width="78" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="245" y="45" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">User Svc</text>
+
+                <rect x="206" y="86" width="78" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="245" y="103" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Search Svc</text>
+
+                <rect x="206" y="142" width="78" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="245" y="159" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Cart Svc</text>
+
+                <rect x="206" y="198" width="78" height="26" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="245" y="215" font-family="Kalam, cursive" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Svc</text>
+
+                <!-- UserDB, ES, S3, RestaurantsDB, CartDB -->
+                <line x1="284" y1="40" x2="342" y2="32" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <ellipse cx="378" cy="30" rx="32" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="378" y="34" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">UserDB</text>
+                <text x="416" y="20" font-family="Courier New, monospace" font-size="7" fill="#1e3a5f">UserDB(PostGres): userId, email, pwd, addr</text>
+
+                <line x1="284" y1="96" x2="340" y2="86" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <ellipse cx="382" cy="84" rx="38" ry="16" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="382" y="88" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Elastic Search</text>
+
+                <line x1="472" y1="84" x2="422" y2="84" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <text x="447" y="76" font-family="Courier New, monospace" font-size="7" font-weight="bold" fill="#8c1c1c" text-anchor="middle">CDC (merge)</text>
+
+                <ellipse cx="520" cy="84" rx="46" ry="18" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="520" y="88" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">RestaurantsDB</text>
+                <text x="572" y="64" font-family="Courier New, monospace" font-size="7" fill="#2f6b3a">Restaurant + Menu (PostGres)</text>
+
+                <line x1="284" y1="106" x2="412" y2="122" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <ellipse cx="440" cy="124" rx="26" ry="14" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="440" y="128" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">S3</text>
+                <text x="470" y="128" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">+ Restaurant &amp; food img</text>
+
+                <line x1="284" y1="155" x2="342" y2="155" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <ellipse cx="378" cy="155" rx="32" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="378" y="159" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">CartDB</text>
+                <text x="416" y="158" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">Cart: cartId, hotelId, List&lt;Item&gt;</text>
+
+                <!-- Payment + Kafka + Restaurant + Driver Matching -->
+                <line x1="245" y1="224" x2="245" y2="252" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <rect x="206" y="256" width="78" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="245" y="272" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment Svc</text>
+
+                <line x1="245" y1="280" x2="245" y2="304" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <rect x="196" y="308" width="98" height="24" rx="5" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="245" y="324" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Payment Gateway</text>
+
+                <line x1="284" y1="272" x2="322" y2="286" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <ellipse cx="354" cy="290" rx="30" ry="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="354" y="294" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Payment DB</text>
+
+                <!-- Kafka 1 -->
+                <line x1="284" y1="214" x2="404" y2="238" stroke="#8c1c1c" stroke-width="1.3" marker-end="url(#a6d)"/>
+                <rect x="408" y="226" width="56" height="26" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="436" y="243" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+
+                <line x1="436" y1="226" x2="478" y2="196" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <ellipse cx="516" cy="196" rx="32" ry="15" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="516" y="200" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">OrderDB</text>
+
+                <line x1="464" y1="234" x2="520" y2="228" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <rect x="524" y="214" width="96" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="572" y="229" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Restaurant Accpt Svc</text>
+                <rect x="646" y="214" width="68" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="680" y="229" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Restaurant</text>
+                <line x1="620" y1="225" x2="644" y2="225" stroke="#1e3a5f" stroke-width="1.1"/>
+
+                <line x1="464" y1="244" x2="520" y2="262" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <rect x="524" y="252" width="90" height="22" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.3"/>
+                <text x="569" y="267" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Notification Svc</text>
+
+                <!-- Kafka 2 + Driver Matching -->
+                <rect x="536" y="308" width="56" height="24" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.5"/>
+                <text x="564" y="324" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Kafka</text>
+                <line x1="680" y1="236" x2="584" y2="306" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <line x1="422" y1="252" x2="366" y2="346" stroke="#8c1c1c" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <rect x="278" y="348" width="122" height="28" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.6"/>
+                <text x="339" y="366" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Driver Matching Svc</text>
+                <text x="339" y="388" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c" text-anchor="middle">GeoHash Proximity Search</text>
+
+                <line x1="400" y1="358" x2="532" y2="324" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <!-- Redis, Consumer Svc, DriverDB, Order Confirmation -->
+                <line x1="400" y1="366" x2="438" y2="386" stroke="#1e3a5f" stroke-width="1.2" marker-end="url(#a6d)"/>
+                <ellipse cx="468" cy="394" rx="28" ry="15" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="468" y="398" font-family="Kalam, cursive" font-size="10" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="468" y="418" font-family="Courier New, monospace" font-size="7" fill="#8c1c1c" text-anchor="middle">TTL: offline driver</text>
+
+                <rect x="338" y="424" width="84" height="24" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="380" y="440" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Consumer Svc</text>
+                <line x1="406" y1="424" x2="444" y2="404" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <ellipse cx="520" cy="444" rx="34" ry="16" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="520" y="448" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">DriverDB</text>
+                <line x1="422" y1="438" x2="484" y2="444" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <rect x="614" y="424" width="104" height="26" rx="5" fill="#fff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="666" y="441" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Order Confirmation Svc</text>
+                <line x1="592" y1="324" x2="656" y2="420" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <!-- Kafka (Driver updates) + Update Location + Drivers + WebSocket -->
+                <rect x="248" y="424" width="52" height="24" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="274" y="440" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">kafka</text>
+                <line x1="300" y1="436" x2="334" y2="436" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <rect x="196" y="466" width="90" height="22" rx="4" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <text x="241" y="481" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Update Location</text>
+                <line x1="256" y1="466" x2="270" y2="450" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+
+                <rect x="196" y="496" width="90" height="20" rx="4" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.4"/>
+                <text x="241" y="510" font-family="Kalam, cursive" font-size="9.5" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Drivers (ideal)</text>
+                <line x1="241" y1="496" x2="241" y2="489" stroke="#1e3a5f" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <text x="348" y="510" font-family="Courier New, monospace" font-size="7" fill="#4a5f7a">update loc every 10-20s</text>
+
+                <!-- WebSocket -->
+                <rect x="128" y="392" width="96" height="22" rx="4" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="176" y="407" font-family="Kalam, cursive" font-size="9" font-weight="bold" fill="#8c1c1c" text-anchor="middle">WebSocket Manager</text>
+
+                <rect x="144" y="316" width="64" height="32" rx="5" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.4"/>
+                <text x="176" y="330" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#1e3a5f" text-anchor="middle">websocket</text>
+                <text x="176" y="341" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#1e3a5f" text-anchor="middle">gateway</text>
+
+                <line x1="210" y1="496" x2="176" y2="416" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <line x1="176" y1="392" x2="176" y2="350" stroke="#8c1c1c" stroke-width="1.1" marker-end="url(#a6d)"/>
+                <line x1="154" y1="316" x2="40" y2="188" stroke="#8c1c1c" stroke-width="1.2" stroke-dasharray="4,2" marker-end="url(#a6d)"/>
+                <text x="72" y="274" font-family="Courier New, monospace" font-size="8" font-weight="bold" fill="#8c1c1c">- websocket (5-10s)</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">9. Quick Revision Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:24%;">Actor / Flow</th>
+                    <th style="width:76%;">Architecture &amp; Tech</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Search &amp; Menu</strong></td>
+                    <td><strong>Elasticsearch</strong> (geo + text) synced via <strong>CDC</strong> merging <code>Restaurant</code> + <code>Menu</code> (Postgres) + <strong>S3</strong> images.</td>
+                </tr>
+                <tr>
+                    <td><strong>Cart &amp; Order</strong></td>
+                    <td><code>CartDB</code> (Postgres, 1 cart/restaurant) &rarr; <code>Payment Svc</code> (MySQL) &rarr; <strong>Kafka</strong> &rarr; <code>OrderDB</code> (Postgres) + <code>Notification Svc</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Restaurant Accept</strong></td>
+                    <td><code>Restaurant Accpt Svc</code> (HTTP/long polling) &rarr; Restaurant accepts &rarr; <strong>Kafka</strong> &rarr; triggers <code>Driver Matching Svc</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Driver Location &amp; Match</strong></td>
+                    <td>Idle drivers (10&ndash;20s) &rarr; <strong>Kafka</strong> &rarr; <code>Consumer Svc</code> &rarr; <strong>Redis (Write-Through + 10s TTL)</strong> + <code>DriverDB</code>; <strong>Geohash</strong> matches nearest idle driver.</td>
+                </tr>
+                <tr>
+                    <td><strong>Live Tracking</strong></td>
+                    <td>Assigned driver (5&ndash;10s) &rarr; <strong>WebSocket Manager &rarr; WebSocket Gateway &rarr; User</strong>.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Source Notes</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers:</strong><br>
+                &bull; Scale: <strong>50M users</strong> | <strong>1M restaurants</strong><br>
+                &bull; Nearby radius: <strong>5&ndash;10 km</strong>; Restaurant accept: <strong>1&ndash;2 min</strong><br>
+                &bull; Idle driver ping: <strong>10&ndash;20s</strong> (board) / <strong>5&ndash;10s</strong> (transcript); Redis TTL: <strong>10s</strong><br>
+                &bull; Assigned driver live tracking ping: <strong>5&ndash;10s</strong>
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board labels: <code>1M hotels</code> / <code>hotelId</code> / <code>OrderDB</code> (actually Order Svc) / API #7 copies <code>(update,delete item from cart)</code> from #6.<br>
+                &bull; Typo: <code>ideal</code> drivers = <strong>idle</strong> drivers; <code>resturant</code> / <code>catagory</code>.<br>
+                &bull; Captions: <code>Zumato/Swiki</code>=Zomato/Swiggy, <code>CVB</code>=CVV, <code>JWD</code>=JWT, <code>radius</code>=Redis.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 6 &bull; Food Delivery App (Zomato / Swiggy) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 1: Design Tiny URL (Bit.ly / URL Shortener)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <span>HLD 1 &mdash; Design Tiny URL (Bit.ly)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture2.html">Next: BookMyShow &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Tiny URL (URL Shortener like Bit.ly)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 1 &mdash; InterviewWithBunny &bull; Complete notes from <code>Design Tiny URL.txt</code> + Whiteboard</div>
+
+        <p><strong>What is Bit.ly / URL Shortener?</strong> Bit.ly is a URL shortener service that lets you shorten and customize links. You give it a long URL, and it gives you a 5&ndash;6 character short link with a <strong>1-to-1 mapping</strong>:</p>
+        <div class="box" style="text-align:center; font-family:'Courier New', monospace; font-size:12.5px;">
+            <code>https://www.facebook.com/anindya.s.dasgupta/</code> &nbsp;&rArr;&nbsp; <strong><code>http://bit.ly/4kyLcpo</code></strong>
+        </div>
+        <p>When you open <code>http://bit.ly/4kyLcpo</code> in your browser, Bit.ly redirects you to the original Facebook page (you can see the long URL appear in the address bar).</p>
+
+        <div class="callout green">
+            <div class="callout-title">The 5-Step System Design Interview Framework</div>
+            <p>In an interview, you only have <strong>45 minutes</strong>. Follow these 5 steps cleanly (spend the first <strong>10&ndash;15 minutes</strong> on Step 1 &mdash; don't waste too much time there):</p>
+            <ol>
+                <li><strong>Gather Requirements</strong> (Functional + Non-Functional)</li>
+                <li><strong>Identify Core Entities</strong></li>
+                <li><strong>API Creation</strong> (REST Endpoints)</li>
+                <li><strong>High-Level Design (HLD)</strong> (basic boxes &amp; data flow)</li>
+                <li><strong>Low-Level Design (LLD)</strong> (deep dive: algorithms, scaling, DB, caching, trade-offs)</li>
+            </ol>
+        </div>
+
+        <h2 class="section">1. Requirement Gathering (Clarify Vague Prompt First!)</h2>
+        <p>The interviewer starts vague: <em>&ldquo;Design a URL shortener like Bit.ly.&rdquo;</em> It is <strong>your responsibility</strong> to ask clarifying questions so both of you are on the same page.</p>
+
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (What it does)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:13px;">
+                    <li><strong>Create a short URL from a long URL</strong> (core).</li>
+                    <li><strong>Redirect user</strong> to the original long URL when they hit the short URL (core).</li>
+                    <li><em>Optional:</em> <strong>Support custom URL</strong> (e.g., alias like <code>ASD</code> instead of random characters &mdash; can be a <strong>premium feature</strong>).</li>
+                    <li><em>Optional:</em> <strong>Support expiration date</strong> (e.g., default <strong>90 days</strong>, or custom expiry for <strong>premium customers</strong>).</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#8c1c1c;">Non-Functional Requirements (System traits)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:13px;">
+                    <li><strong>Low Latency:</strong> Quantify it! On <strong>URL creation</strong> &amp; on <strong>redirect</strong>: <strong>~200 ms</strong>.</li>
+                    <li><strong>Scale:</strong> <strong>100M DAU</strong> (Daily Active Users) / <strong>1B URLs</strong> to shorten.</li>
+                    <li><strong>Uniqueness:</strong> Shortened URL <strong>should be unique</strong> (no 2 long URLs share a short URL).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency (eventual)</strong>.</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="callout">
+            <div class="callout-title">Why CAP = Availability &gt;&gt; Consistency (Eventual)?</div>
+            <ul>
+                <li>At <strong>100M DAU</strong>, a single-server monolith cannot scale &rarr; we need a <strong>distributed microservice architecture</strong>. By CAP theorem, a distributed system must trade off between <strong>Consistency</strong> and <strong>Availability</strong>.</li>
+                <li><strong>High Availability is mandatory:</strong> If Bit.ly is down during creation or redirect, users leave.</li>
+                <li><strong>Strong (read-after-write) consistency is NOT needed</strong> (unlike a bank account or ticket booking where two users must never book the same seat). After creating a short URL, the user takes some time to share it with friends/family &mdash; a tiny delay (~200 ms) before it becomes readable everywhere is fine &rArr; <strong>Eventual Consistency</strong>.</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 1</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">2. Identifying Core Entities</h2>
+        <p>This is a simple application, so there are only <strong>3 core entities</strong> directly involved:</p>
+        <div class="box" style="display:flex; justify-content:space-around; font-weight:700; color:#1e3a5f;">
+            <span>1. <code>short-url</code></span>
+            <span>2. <code>long-url</code></span>
+            <span>3. <code>user</code></span>
+        </div>
+
+        <h2 class="section">3. API Creation (1-to-1 Mapping with Functional Requirements)</h2>
+        <p>If your functional requirements are clear, APIs map 1-to-1:</p>
+        <div class="two-col">
+            <div class="box" style="font-family:'Courier New', monospace; font-size:12px; line-height:18px;">
+                <strong style="color:#8c1c1c;">Create Short URL:</strong><br>
+                <strong>POST:</strong> <code>/v1/url</code> &rarr; <code>short-url</code><br>
+                {<br>
+                &nbsp;&nbsp;<code>longURL</code>,<br>
+                &nbsp;&nbsp;<code>customURL?</code>,&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4a5f7a;">// optional (premium)</span><br>
+                &nbsp;&nbsp;<code>expirationDate?</code> <span style="color:#4a5f7a;">// optional (premium)</span><br>
+                }
+            </div>
+            <div class="box" style="font-family:'Courier New', monospace; font-size:12px; line-height:18px;">
+                <strong style="color:#8c1c1c;">Redirect to Original URL:</strong><br>
+                <strong>GET:</strong> <code>/v1/url/{shortURL}</code> &rarr; <code>longURL</code><br><br>
+                <span style="font-family:'Kalam', cursive; color:#4a5f7a; font-size:12.5px;">Note: <code>?</code> marks optional fields in the request body.</span>
+            </div>
+        </div>
+
+        <h2 class="section">4. High-Level Design (HLD) &mdash; Whiteboard Diagram</h2>
+        <p>In HLD, we convert the functional requirements into a clean pictorial data flow. We intentionally <strong>abstract away</strong> internal details (e.g., which DB &mdash; MySQL vs MongoDB/Cassandra &mdash; or how the server generates the short URL; those come in LLD).</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 195" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:4px auto;">
+                <defs>
+                    <marker id="arrowNavy" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+                        <polygon points="0 0, 8 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                    <marker id="arrowRed" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+                        <polygon points="0 0, 8 3.5, 0 7" fill="#8c1c1c"/>
+                    </marker>
+                </defs>
+
+                <!-- Client -->
+                <rect x="16" y="42" width="84" height="84" rx="14" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="58" y="89" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#1e3a5f" text-anchor="middle">client</text>
+
+                <!-- Top 2 arrows: Redirect flow -->
+                <line x1="100" y1="54" x2="220" y2="54" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arrowNavy)"/>
+                <text x="160" y="48" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f" text-anchor="middle">redirect(short)</text>
+
+                <line x1="224" y1="74" x2="104" y2="74" stroke="#8c1c1c" stroke-width="1.6" marker-end="url(#arrowRed)"/>
+                <text x="162" y="69" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">longerURL</text>
+
+                <!-- Bottom 2 arrows: Generate flow -->
+                <line x1="100" y1="100" x2="220" y2="100" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arrowNavy)"/>
+                <text x="160" y="95" font-family="Courier New, monospace" font-size="10" fill="#1e3a5f" text-anchor="middle">generateUrl(longURL)</text>
+
+                <line x1="224" y1="120" x2="104" y2="120" stroke="#8c1c1c" stroke-width="1.6" marker-end="url(#arrowRed)"/>
+                <text x="162" y="115" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">shorter URL</text>
+
+                <!-- Server -->
+                <rect x="224" y="34" width="136" height="102" rx="14" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="292" y="72" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Server</text>
+                <text x="292" y="94" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">- generate the</text>
+                <text x="292" y="108" font-family="Courier New, monospace" font-size="10.5" fill="#4a5f7a" text-anchor="middle">  short url</text>
+
+                <!-- Arrows Server <-> Database -->
+                <line x1="360" y1="74" x2="418" y2="74" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arrowNavy)"/>
+                <line x1="422" y1="96" x2="364" y2="96" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arrowNavy)"/>
+
+                <!-- Database -->
+                <ellipse cx="476" cy="85" rx="54" ry="42" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="476" y="90" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Database</text>
+
+                <!-- Tables on right -->
+                <text x="552" y="42" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">User</text>
+                <text x="556" y="58" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">- metadata</text>
+
+                <text x="552" y="92" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c">URL</text>
+                <text x="556" y="108" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">- shortURL</text>
+                <text x="556" y="123" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">- longURL</text>
+                <text x="556" y="138" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">- expirationDate</text>
+                <text x="556" y="153" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">- customURL</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">How the HLD Flow Works</h3>
+        <ol>
+            <li><strong>Generate flow:</strong> Client calls <code>generateUrl(longURL)</code> &rarr; Server generates a short URL &rarr; saves <code>(shortURL, longURL, expirationDate, customURL)</code> in the <code>URL</code> table &rarr; returns <code>shorter URL</code> to Client.</li>
+            <li><strong>Redirect flow:</strong> User enters short URL &rarr; Client calls <code>redirect(short)</code> &rarr; Server checks Database &rarr; retrieves <code>longerURL</code> &rarr; returns it to redirect the user.</li>
+            <li><strong>Database Tables:</strong> <strong>1) <code>User</code> table</strong> (stores user metadata, e.g., premium status) and <strong>2) <code>URL</code> table</strong> (maps <code>shortURL</code> &harr; <code>longURL</code>, <code>expirationDate</code>, <code>customURL</code>).</li>
+        </ol>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 2</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Low-Level Design (LLD) &mdash; Generating the Short URL</h2>
+        <p>Now we open up the <strong>Server</strong> and <strong>Database</strong> black boxes. Note that the domain part (<code>http://bit.ly/</code>) is always the same &mdash; we only need to generate the <strong>5&ndash;6 character (or 6&ndash;7 character)</strong> suffix (e.g., <code>9191c0</code> for <code>https://www.facebook.com/anindya.s.dasgupta/</code>).</p>
+        <p class="small-note"><em>Note on skipped trivial approaches:</em> On the internet you will find 5&ndash;6 solutions like a simple random number generator. We skip trivial ones because they fail at 1B URLs and waste your 45-minute interview time. Below are the 3 serious approaches from basic &rarr; optimal hybrid.</p>
+
+        <h3 class="subsection">Approach 1: Encryption / Hashing Logic (MD5 / SHA-1 / Base64)</h3>
+        <div class="box" style="font-family:'Courier New', monospace; font-size:12px;">
+            <strong>1. Encryption Logic:</strong> <code>sha1(longUrl) =&gt; {shortURL: 6,7} -&gt; response</code>
+        </div>
+        <ul>
+            <li>Pass the <code>longURL</code> into a free library like <strong>MD5</strong> (returns <strong>32-character</strong> string), <strong>SHA-1</strong> (returns <strong>40-character</strong> string), or <strong>Base64</strong>.</li>
+            <li>Since we need only <strong>5&ndash;7 characters</strong>, we crop/slice the <strong>first 6 or 7 characters</strong> and return it.</li>
+        </ul>
+
+        <div class="callout">
+            <div class="callout-title">Added Explanation (Clarifying Terminology)</div>
+            <p>The teacher refers to MD5, SHA-1, and Base64 as &ldquo;encryption libraries.&rdquo; Technically, <strong>MD5</strong> and <strong>SHA-1</strong> are <em>one-way cryptographic hash functions</em> (not encryption), and <strong>Base64</strong> is an <em>encoding</em>. The collision problem described below happens specifically when you truncate a hash (like MD5/SHA-1) to its first 6 characters.</p>
+        </div>
+
+        <p><strong>The Big Problem &mdash; Hash Truncation Collisions!</strong> Two completely different URLs can end up with the <strong>same first 6 characters</strong> after cropping (whiteboard example):</p>
+        <div class="box" style="font-family:'Courier New', monospace; font-size:11.8px; line-height:19px;">
+            <code>https://www.facebook.com/anindya.s.dasgupta/</code> &rArr; <strong><span style="color:#8c1c1c;">9191c0</span></strong> <code>37d0c5f4408f0caf5c3cd39edd</code><br>
+            <code>https://www.amazon.in/</code> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&rArr; <strong><span style="color:#8c1c1c;">9191c0</span></strong> <code>37d0c5f4408f0caf5c3cd39e3r3</code>
+        </div>
+        <p>Both get shortened to <code>9191c0</code> &rarr; <strong>Duplicate!</strong> To avoid duplicates, before returning we must <strong>scan the DB</strong> to check if <code>9191c0</code> already exists. If it does, we append a salt/key and re-hash until we find a free one.</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 105" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arr1" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+                        <polygon points="0 0, 8 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="20" y="24" width="110" height="44" rx="10" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2"/>
+                <text x="75" y="51" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#1e3a5f" text-anchor="middle">server</text>
+                <text x="75" y="86" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">encrypt: 1ms</text>
+
+                <line x1="130" y1="46" x2="224" y2="46" stroke="#1e3a5f" stroke-width="1.8" marker-end="url(#arr1)"/>
+                <text x="177" y="38" font-family="Courier New, monospace" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">5ms (save)</text>
+
+                <ellipse cx="272" cy="46" rx="44" ry="28" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="272" y="51" font-family="Kalam, cursive" font-size="14" font-weight="bold" fill="#2f6b3a" text-anchor="middle">DB</text>
+
+                <text x="355" y="34" font-family="Courier New, monospace" font-size="12" fill="#1e3a5f">1) Encrypt = 1ms + DB Scan = 10ms + DB Save = 5ms</text>
+                <text x="355" y="56" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c">= 16ms (no collision)</text>
+                <text x="355" y="78" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#8c1c1c">= 16ms + 16ms = 32ms (1 collision!)</text>
+            </svg>
+        </div>
+
+        <p><strong>Verdict:</strong> At 1B URLs, if a request hits <strong>10&ndash;15 collisions</strong>, latency explodes (10 &times; 16ms = 160ms+ just retrying). Only use Approach 1 for <strong>small-scale apps</strong>, not 1B URLs.</p>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 3</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section">6. LLD &mdash; Approach 2: The Counter Approach</h2>
+        <p>Instead of hashing the URL and scanning the DB, what if the server keeps a simple <strong>counter</strong>? 1st URL &rarr; <code>1</code>, 2nd URL &rarr; <code>2</code>, 3rd URL &rarr; <code>3</code>, and so on.</p>
+        <ul>
+            <li><strong>Big Win:</strong> Every incremented number is <strong>guaranteed unique</strong>! We <strong>skip the 10ms DB scan</strong> completely. Latency drops from <code>16ms</code> &rarr; <strong><code>6ms</code></strong> (<code>1ms</code> + <code>5ms</code> DB save).</li>
+        </ul>
+
+        <h3 class="subsection">Problem A: Single Server Cannot Handle 100M DAU</h3>
+        <p>A monolith (1 server) cannot handle 100M DAU. Vertical scaling hits hardware limits, so we must do <strong>Horizontal Scaling</strong> (microservices / multiple server pods) behind a <strong>Load Balancer</strong> using <strong>Round Robin</strong> to distribute traffic uniformly.</p>
+        <p class="small-note"><em>Interview Tip:</em> Whenever you add a Load Balancer, explicitly tell the interviewer <strong>why</strong> you need it, what it does, and <strong>which algorithm</strong> (Round Robin) you are using.</p>
+
+        <div class="tree-wrap">
+            <svg viewBox="0 0 700 130" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arr2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+                <rect x="14" y="40" width="70" height="44" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="49" y="66" font-family="Kalam, cursive" font-size="13" fill="#1e3a5f" text-anchor="middle">client</text>
+
+                <line x1="84" y1="62" x2="124" y2="62" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arr2)"/>
+
+                <rect x="128" y="32" width="104" height="60" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="180" y="54" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load Balancer</text>
+                <text x="180" y="72" font-family="Courier New, monospace" font-size="10" fill="#4a5f7a" text-anchor="middle">- round robin</text>
+
+                <!-- Arrows to 3 servers -->
+                <line x1="232" y1="48" x2="294" y2="24" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arr2)"/>
+                <line x1="232" y1="62" x2="294" y2="62" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arr2)"/>
+                <line x1="232" y1="76" x2="294" y2="100" stroke="#1e3a5f" stroke-width="1.4" marker-end="url(#arr2)"/>
+
+                <!-- 3 Servers with local counter = 0 -->
+                <rect x="298" y="8" width="136" height="30" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="366" y="27" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">Server 1 [counter=0]</text>
+
+                <rect x="298" y="47" width="136" height="30" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="366" y="66" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">Server 2 [counter=0]</text>
+
+                <rect x="298" y="86" width="136" height="30" rx="6" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="366" y="105" font-family="Courier New, monospace" font-size="10.5" fill="#8c1c1c" text-anchor="middle">Server 3 [counter=0]</text>
+
+                <text x="454" y="34" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c">Problem B: Local Counter Collision!</text>
+                <text x="454" y="54" font-family="Kalam, cursive" font-size="12" fill="#1e3a5f">&bull; Req 1 &rarr; Server 1 returns 0</text>
+                <text x="454" y="72" font-family="Kalam, cursive" font-size="12" fill="#1e3a5f">&bull; Req 2 &rarr; Server 1 returns 1</text>
+                <text x="454" y="90" font-family="Kalam, cursive" font-size="12" fill="#8c1c1c">&bull; Req 3 &rarr; Server 2 returns 0 (DUPLICATE!)</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Fix: Move Counter to a Global Redis Cache</h3>
+        <p>Instead of each server keeping its own local counter, store <strong>one global <code>counter</code></strong> in a <strong>Redis cache</strong>:</p>
+        <ul>
+            <li>Every server asks Redis for the next counter value (takes only <strong>2&ndash;3 ms</strong> vs 10ms DB scan).</li>
+            <li>Because <strong>Redis is single-threaded</strong>, counter increments are <strong>atomic</strong> &mdash; no two servers ever get the same number!</li>
+        </ul>
+
+        <div class="callout">
+            <div class="callout-title">Problem C: Single Point of Failure (SPOF) vs Multi-Redis Duplicate Trap</div>
+            <ul>
+                <li><strong>1 Redis instance = SPOF:</strong> If that single Redis goes down, the entire URL creation system stops.</li>
+                <li><strong>Multiple Redis instances = Same duplicate problem!</strong> Each Redis instance would have its own counter variable, so if one goes down and traffic shifts to another, duplicates happen again.</li>
+                <li><em>Interview Tip:</em> For SDE / Senior SDE interviews, giving this Redis Counter solution <strong>while explicitly calling out this SPOF trade-off</strong> is usually enough to clear the round! Next, we'll optimize read/write scaling AND then solve the SPOF completely with ZooKeeper.</li>
+            </ul>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 4</div>
+    </div>
+
+    <!-- ============ PAGE 5 ============ -->
+    <div class="page">
+        <h2 class="section">7. Optimizing Approach 2: Separation of Concerns + Read Cache</h2>
+        <p>Think about our 100M DAU traffic pattern: not everyone is creating short URLs! Most people click/open existing short links:</p>
+        <ul>
+            <li><strong>Encryption (Writes): ~20%</strong> of traffic &rarr; scale with fewer instances (e.g., <strong>3 instances</strong>).</li>
+            <li><strong>Decryption / Redirect (Reads): ~80%</strong> of traffic &rarr; scale with more instances (e.g., <strong>5&ndash;6 instances</strong>).</li>
+        </ul>
+        <p>If both run in the same server, we waste resources and money scaling encryption pods when only decryption needs scaling. So we <strong>split</strong> them into two microservices: <strong>Encryption Server</strong> and <strong>Decryption Server</strong>.</p>
+
+        <h3 class="subsection">Adding a Read Cache (Redis) for Decryption</h3>
+        <p>Without a cache, every redirect hits the Database (<code>5ms</code> to server + <code>10ms</code> DB scan = <strong><code>15ms</code></strong>). By placing a <strong>Redis cache (<code>2ms</code>)</strong> in front of the Database:</p>
+        <ul>
+            <li>Decryption Server checks <strong>Redis first</strong>. If found (cache hit), it returns in <code>5ms + 2ms</code> = <strong><code>7ms</code></strong>!</li>
+            <li>Only on a cache miss does it query the Database (<code>10ms</code>). <em>(Note: 5ms, 2ms, 10ms are mockup numbers to show the relative speedup.)</em></li>
+        </ul>
+
+        <h3 class="subsection">Whiteboard Diagram #2: Counter + Split Servers + Redis</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 260" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arr3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Client -->
+                <rect x="12" y="102" width="64" height="54" rx="10" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="44" y="134" font-family="Kalam, cursive" font-size="13" fill="#1e3a5f" text-anchor="middle">client</text>
+
+                <line x1="76" y1="129" x2="104" y2="129" stroke="#1e3a5f" stroke-width="1.6" marker-end="url(#arr3)"/>
+
+                <!-- Load Balancer -->
+                <rect x="108" y="88" width="84" height="82" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="150" y="116" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load</text>
+                <text x="150" y="132" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Balancer</text>
+                <text x="150" y="150" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a" text-anchor="middle">- round</text>
+                <text x="150" y="162" font-family="Courier New, monospace" font-size="9.5" fill="#4a5f7a" text-anchor="middle">  robin</text>
+
+                <text x="206" y="148" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c">5ms</text>
+
+                <!-- LB to Encryption Server (top) & Decryption Server (bottom) -->
+                <line x1="192" y1="110" x2="246" y2="76" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+                <line x1="192" y1="148" x2="246" y2="188" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+                <!-- Stacked Encryption Servers -->
+                <rect x="262" y="52" width="124" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="256" y="58" width="124" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="250" y="64" width="124" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="312" y="84" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Encryption Server</text>
+
+                <!-- Stacked Decryption Servers -->
+                <rect x="264" y="168" width="124" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="257" y="175" width="124" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="250" y="182" width="124" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="312" y="202" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Decryption Server</text>
+
+                <!-- Top Redis (Counter) -->
+                <line x1="374" y1="68" x2="432" y2="38" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+                <text x="394" y="34" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c">2ms-3ms</text>
+                <ellipse cx="468" cy="34" rx="34" ry="22" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="468" y="39" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <rect x="506" y="18" width="60" height="22" rx="5" fill="#fff" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="536" y="33" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">counter</text>
+
+                <!-- Database (Middle Right) -->
+                <line x1="374" y1="86" x2="482" y2="128" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+                <line x1="374" y1="190" x2="482" y2="146" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+                <ellipse cx="526" cy="136" rx="44" ry="30" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="526" y="141" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Database</text>
+                <text x="562" y="176" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#2f6b3a">10ms</text>
+
+                <!-- Bottom Redis (Read Cache) -->
+                <line x1="374" y1="204" x2="432" y2="226" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr3)"/>
+                <ellipse cx="468" cy="226" rx="34" ry="22" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="468" y="231" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="468" y="257" font-family="Courier New, monospace" font-size="11" font-weight="bold" fill="#8c1c1c" text-anchor="middle">2ms</text>
+
+                <!-- Right Annotation: Server 20% / 80% -->
+                <text x="615" y="92" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#1e3a5f">Server</text>
+                <text x="595" y="110" font-family="Courier New, monospace" font-size="11" fill="#8c1c1c">- encryption (20%)</text>
+                <text x="595" y="128" font-family="Courier New, monospace" font-size="11" fill="#2f6b3a">- decryption (80%)</text>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 5</div>
+    </div>
+
+    <!-- ============ PAGE 6 ============ -->
+    <div class="page">
+        <h2 class="section">8. LLD &mdash; Approach 3: ZooKeeper + Snowflake ID (Optimal Solution)</h2>
+        <p>To eliminate the Redis counter SPOF completely, we use a distributed coordinator called <strong>Apache ZooKeeper</strong>.</p>
+
+        <div class="callout">
+            <div class="callout-title">Whiteboard Definition: What is ZooKeeper?</div>
+            <p><em>&ldquo;ZooKeeper is a distributed, open-source coordination service for distributed applications, providing centralized services for configuration management, naming, synchronization, and group services, making it easier to manage large clusters.&rdquo;</em></p>
+            <p><strong>Used for:</strong> maintaining configuration information, naming, providing distributed synchronization, distributed locking, group service, etc. Think of it as a <strong>monitor/parent</strong> watching all backend services.</p>
+        </div>
+
+        <h3 class="subsection">How ZooKeeper Stores Services (Tree / Directory Structure)</h3>
+        <div class="two-col">
+            <div>
+                <ul>
+                    <li>ZooKeeper stores registered apps in memory like a <strong>file directory tree</strong> (e.g., <code>/</code> &rarr; <code>/app1</code>, <code>/app2</code> &rarr; <code>/app1/p_1</code>, <code>/app1/p_2</code>, <code>/app1/p_3</code>).</li>
+                    <li><strong>Two types of ZNodes:</strong>
+                        <ul>
+                            <li><strong>Persistent Node:</strong> Never gets deleted automatically (even on restart).</li>
+                            <li><strong>Ephemeral Node:</strong> Active only while the app is alive! ZooKeeper sends a <strong>heartbeat</strong>; if heartbeat times out (app dies/restarts), ZooKeeper drops the ephemeral node.</li>
+                        </ul>
+                    </li>
+                </ul>
+            </div>
+            <div class="tree-wrap" style="margin:0;">
+                <svg viewBox="0 0 260 140" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block;">
+                    <circle cx="130" cy="18" r="11" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                    <text x="148" y="22" font-family="Courier New, monospace" font-size="11" fill="#1e3a5f">/</text>
+
+                    <line x1="122" y1="27" x2="80" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+                    <line x1="138" y1="27" x2="184" y2="56" stroke="#1e3a5f" stroke-width="1.6"/>
+
+                    <circle cx="72" cy="64" r="12" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                    <text x="42" y="62" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">/app1</text>
+
+                    <circle cx="192" cy="64" r="12" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                    <text x="210" y="68" font-family="Courier New, monospace" font-size="10.5" fill="#1e3a5f">/app2</text>
+
+                    <line x1="65" y1="74" x2="34" y2="104" stroke="#1e3a5f" stroke-width="1.5"/>
+                    <line x1="72" y1="76" x2="76" y2="104" stroke="#1e3a5f" stroke-width="1.5"/>
+                    <line x1="79" y1="74" x2="118" y2="104" stroke="#1e3a5f" stroke-width="1.5"/>
+                    <line x1="192" y1="76" x2="192" y2="116" stroke="#1e3a5f" stroke-width="1.5" stroke-dasharray="3,3"/>
+
+                    <polygon points="34,102 44,108 44,118 34,124 24,118 24,108" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                    <text x="34" y="136" font-family="Courier New, monospace" font-size="9" fill="#2f6b3a" text-anchor="middle">/app1/p_1</text>
+
+                    <polygon points="78,102 88,108 88,118 78,124 68,118 68,108" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                    <text x="78" y="136" font-family="Courier New, monospace" font-size="9" fill="#2f6b3a" text-anchor="middle">/app1/p_2</text>
+
+                    <polygon points="122,102 132,108 132,118 122,124 112,118 112,108" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="1.6"/>
+                    <text x="122" y="136" font-family="Courier New, monospace" font-size="9" fill="#2f6b3a" text-anchor="middle">/app1/p_3</text>
+                </svg>
+            </div>
+        </div>
+
+        <h3 class="subsection">How ZooKeeper + Snowflake ID Works Together</h3>
+        <p>When each Encryption Server <strong>boots up</strong>, it registers with ZooKeeper (once!) and gets a unique <strong><code>workerID</code></strong> (e.g., <code>123</code>, <code>234</code>, <code>345</code>). ZooKeeper also holds a counter on its <strong>persistent layer</strong> (never lost, even if ZooKeeper restarts, it recovers from logs).</p>
+        <p>Now, on every request, the Encryption Server builds a <strong>64-bit Snowflake ID</strong> <strong>completely locally</strong> (no network call to ZooKeeper!):</p>
+
+        <div class="box" style="padding:8px 10px;">
+            <table style="margin:0; font-size:12px;">
+                <thead>
+                    <tr>
+                        <th>1 bit: Sign Bit</th>
+                        <th>41 bits: Timestamp</th>
+                        <th>10 bits: Worker ID</th>
+                        <th>12 bits: Local Counter / Sequence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Always positive (<code>0</code>)</td>
+                        <td>Machine timestamp<br><code>2^41 / (365*24*60*60*1000) = 69.73 Years</code></td>
+                        <td>Assigned by ZooKeeper on startup (<code>123</code>, <code>234</code>, <code>345</code>)</td>
+                        <td>Local per-server counter<br><code>2^12 * 1000 = 4096k</code> (4,096 IDs/ms)</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <ul>
+            <li><strong>Zero external calls per request:</strong> Every server concatenates <code>Sign + Timestamp + WorkerID + LocalCounter</code> locally &rarr; <strong>100% unique</strong> across all servers and all milliseconds!</li>
+            <li><strong>What if a server dies?</strong> Load Balancer routes to the remaining 2 servers. When Server 3 reboots, ZooKeeper gives it a fresh <code>workerID</code> and it resumes immediately.</li>
+            <li><strong>What if ZooKeeper goes down?</strong> Existing servers aren't even calling ZooKeeper per request (only on boot!), and ZooKeeper recovers its persistent counter from its log.</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 6</div>
+    </div>
+
+    <!-- ============ PAGE 7 ============ -->
+    <div class="page">
+        <h2 class="section">9. The Hybrid Solution + Remaining Features</h2>
+        <p><strong>Wait &mdash; how do we turn the 64-bit Snowflake ID into a 6&ndash;7 character short URL?</strong></p>
+        <p>We combine <strong>Approach 3 (Snowflake ID) + Approach 1 (SHA-1 / MD5)</strong>! We pass our <em>own</em> unique Snowflake ID into SHA-1/MD5 and take the first 6&ndash;7 characters.</p>
+        <ul>
+            <li><strong>Why did Approach 1 fail earlier, but succeed here?</strong> Previously, we passed arbitrary user URLs (which could be nearly identical, e.g., differing by 1&ndash;2 chars, raising collision risk). Now, <strong>we control the input key</strong> &mdash; a guaranteed-unique Snowflake ID across a wide spectrum &mdash; so the chance of generating a duplicate hash is virtually zero!</li>
+        </ul>
+        <p class="small-note"><em>Clarification:</em> In the transcript, the teacher says &ldquo;41 bit snowflake ID&rdquo; here; he means the <strong>64-bit Snowflake ID</strong> (which contains a 41-bit timestamp).</p>
+
+        <h3 class="subsection">Whiteboard Diagram #3: Complete Final Architecture</h3>
+        <div class="tree-wrap">
+            <svg viewBox="0 0 720 235" xmlns="http://www.w3.org/2000/svg" style="width:100%; display:block; margin:2px auto;">
+                <defs>
+                    <marker id="arr4" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                        <polygon points="0 0, 7 3.5, 0 7" fill="#1e3a5f"/>
+                    </marker>
+                </defs>
+
+                <!-- Client + 301/302 -->
+                <rect x="12" y="78" width="60" height="50" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="42" y="108" font-family="Kalam, cursive" font-size="12.5" fill="#1e3a5f" text-anchor="middle">client</text>
+                <rect x="6" y="142" width="112" height="24" rx="5" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.4"/>
+                <text x="62" y="158" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">301, 302-redirect</text>
+
+                <line x1="72" y1="103" x2="104" y2="103" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+
+                <!-- Load Balancer -->
+                <rect x="108" y="66" width="76" height="74" rx="8" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="146" y="92" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Load</text>
+                <text x="146" y="107" font-family="Kalam, cursive" font-size="11.5" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Balancer</text>
+                <text x="146" y="124" font-family="Courier New, monospace" font-size="9" fill="#4a5f7a" text-anchor="middle">- round robin</text>
+
+                <text x="194" y="122" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c">5ms</text>
+
+                <!-- LB to servers -->
+                <line x1="184" y1="88" x2="232" y2="62" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <line x1="184" y1="120" x2="232" y2="162" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+
+                <!-- Stacked Encryption Servers with local counter -->
+                <rect x="246" y="34" width="122" height="36" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="241" y="40" width="122" height="36" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="236" y="46" width="122" height="36" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="297" y="61" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Encryption Server</text>
+                <text x="297" y="75" font-family="Courier New, monospace" font-size="9.5" fill="#2f6b3a" text-anchor="middle">[local counter]</text>
+
+                <!-- Stacked Decryption Servers -->
+                <rect x="246" y="144" width="122" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="241" y="150" width="122" height="32" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="1.3"/>
+                <rect x="236" y="156" width="122" height="32" rx="6" fill="#eff6ff" stroke="#1e3a5f" stroke-width="1.8"/>
+                <text x="297" y="176" font-family="Courier New, monospace" font-size="10" font-weight="bold" fill="#1e3a5f" text-anchor="middle">Decryption Server</text>
+
+                <!-- Zookeeper -->
+                <line x1="358" y1="58" x2="404" y2="38" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <ellipse cx="448" cy="36" rx="44" ry="24" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="448" y="41" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">zookeeper</text>
+                <rect x="478" y="8" width="56" height="18" rx="4" fill="#fff" stroke="#8c1c1c" stroke-width="1.3"/>
+                <text x="506" y="21" font-family="Courier New, monospace" font-size="9.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">counter</text>
+
+                <text x="404" y="74" font-family="Courier New, monospace" font-size="9.5" fill="#1e3a5f">workerID: 123, 234, 345</text>
+                <text x="546" y="34" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#1e3a5f">Snowflake</text>
+                <text x="546" y="50" font-family="Kalam, cursive" font-size="12" fill="#4a5f7a">timestamp</text>
+
+                <!-- Database + Cron -->
+                <line x1="358" y1="74" x2="466" y2="114" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <line x1="358" y1="166" x2="466" y2="128" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <ellipse cx="512" cy="120" rx="44" ry="28" fill="#f2fbf4" stroke="#2f6b3a" stroke-width="2"/>
+                <text x="512" y="125" font-family="Kalam, cursive" font-size="13" font-weight="bold" fill="#2f6b3a" text-anchor="middle">Database</text>
+
+                <line x1="618" y1="120" x2="562" y2="120" stroke="#8c1c1c" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <ellipse cx="648" cy="120" rx="30" ry="18" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.6"/>
+                <text x="648" y="125" font-family="Kalam, cursive" font-size="12.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">cron</text>
+
+                <!-- Redis -->
+                <line x1="358" y1="180" x2="416" y2="202" stroke="#1e3a5f" stroke-width="1.5" marker-end="url(#arr4)"/>
+                <ellipse cx="452" cy="202" rx="34" ry="20" fill="#fff5f5" stroke="#8c1c1c" stroke-width="1.8"/>
+                <text x="452" y="207" font-family="Kalam, cursive" font-size="12" font-weight="bold" fill="#8c1c1c" text-anchor="middle">Redis</text>
+                <text x="452" y="232" font-family="Courier New, monospace" font-size="10.5" font-weight="bold" fill="#8c1c1c" text-anchor="middle">2ms</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Remaining Functional &amp; Storage Details</h3>
+        <ul>
+            <li><strong>Expiration Date &amp; Cron + Redis TTL:</strong> Store <code>creationDate</code> &amp; <code>expirationDate</code> in DB. A <strong>Cron job</strong> runs <strong>once a day</strong> to delete expired DB records. <strong>Gotcha:</strong> Also set <strong>TTL</strong> on every Redis cache entry! Otherwise, a &ldquo;hot key&rdquo; clicked daily would stay in Redis even after the Cron deletes it from the DB.</li>
+            <li><strong>Custom URL (Premium):</strong> Skip Snowflake/hashing &mdash; simply check if the requested <code>customURL</code> exists in DB. If free, save it; if taken, ask the user to choose another.</li>
+            <li><strong>HTTP 301 vs 302 Redirect:</strong>
+                <ul>
+                    <li><strong>301 (Permanent Redirect):</strong> Browser caches the mapping locally &rarr; future clicks don't hit our server (reduces decryption server traffic).</li>
+                    <li><strong>302 (Temporary Redirect):</strong> Every click hits our server &rarr; use this if you need <strong>analytics / click-tracking / AI-ML dashboards</strong> for premium users!</li>
+                </ul>
+            </li>
+            <li><strong>Database Choice &amp; Indexing:</strong> Since we only store a simple key-value mapping + dates, use <strong>PostgreSQL or MySQL</strong>, and create a <strong>Primary Key index on <code>shortURL</code></strong> (because every redirect looks up by <code>shortURL</code>).</li>
+        </ul>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly)</div>
+        <div class="page-number">Page 7</div>
+    </div>
+
+    <!-- ============ PAGE 8 (CHEAT SHEET) ============ -->
+    <div class="page" id="cheatsheet">
+        <h2 class="section">10. Approaches Comparison &amp; Cheat Sheet</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:20%;">Approach</th>
+                    <th style="width:28%;">How It Works</th>
+                    <th style="width:22%;">Latency / Perf</th>
+                    <th style="width:30%;">Pros &amp; Cons</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>1. Encryption / Hash</strong><br>(MD5 / SHA-1)</td>
+                    <td>Hash <code>longURL</code>, crop first 6&ndash;7 chars, scan DB to check collision.</td>
+                    <td><code>16ms</code> (no collision)<br><code>32ms+</code> (1+ collision)</td>
+                    <td>Simple for small scale; fails at 1B URLs due to high collision retries.</td>
+                </tr>
+                <tr>
+                    <td><strong>2. Global Counter</strong><br>(Redis)</td>
+                    <td>Single atomic Redis counter (<code>1, 2, 3...</code>) across horizontally scaled servers.</td>
+                    <td>Write: <code>2&ndash;3ms</code> Redis + <code>5ms</code> DB<br>Read: <code>7ms</code> (with Redis)</td>
+                    <td>No DB scan needed! Great for interviews, but single Redis = <strong>SPOF</strong> (and multi-Redis = duplicates).</td>
+                </tr>
+                <tr>
+                    <td><strong>3. ZooKeeper + Snowflake</strong><br>(Hybrid)</td>
+                    <td>ZooKeeper assigns <code>workerID</code> on boot; server builds 64-bit Snowflake ID locally &rarr; SHA-1/MD5 (6&ndash;7 chars).</td>
+                    <td><strong>Fastest!</strong> Zero external ID-gen calls per request.</td>
+                    <td><strong>Bulletproof:</strong> No SPOF, 100% unique, ~0 collision risk. Slight over-engineering for tiny apps.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 class="subsection">Key Numbers &amp; Summary Checklist</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Key Numbers Mentioned:</strong><br>
+                &bull; Interview time: <strong>45 min</strong> (Req gathering: <strong>10&ndash;15 min</strong>)<br>
+                &bull; Target latency: <strong>~200 ms</strong> | Default expiry: <strong>90 days</strong><br>
+                &bull; Scale: <strong>100M DAU</strong> / <strong>1B URLs</strong><br>
+                &bull; Traffic split: <strong>20% Encryption</strong> (3 pods) / <strong>80% Decryption</strong> (5&ndash;6 pods)<br>
+                &bull; Snowflake: <strong>69.73 Years</strong> (41-bit ts) | <strong>4096k</strong> IDs/s (12-bit seq)
+            </div>
+            <div class="box" style="font-size:12.5px; line-height:20px;">
+                <strong>Source Flags &amp; Corrections:</strong><br>
+                &bull; Board typo: <code>url-creationg</code>, <code>workderId</code>, <code>5m</code> (= <code>5ms</code>)<br>
+                &bull; Transcript captions: <code>radius</code>=Redis, <code>zuk keeper</code>=ZooKeeper, <code>hard bit</code>=Heartbeat, <code>postra</code>=PostgreSQL, <code>KRON</code>=Cron<br>
+                &bull; Scale slip: Transcript says &ldquo;1 million&rdquo; later instead of &ldquo;1B&rdquo;<br>
+                &bull; Hash vs Encryption: MD5/SHA-1 are hashes; Base64 is encoding
+            </div>
+        </div>
+
+        <div class="callout green">
+            <div class="callout-title">Final Architecture Recap</div>
+            <p><strong>Client</strong> &rarr; <strong>Load Balancer (Round Robin)</strong> &rarr; <strong>Encryption Server (20%)</strong> [gets <code>workerID</code> on boot from <strong>ZooKeeper</strong>, builds 64-bit <strong>Snowflake ID</strong> locally, hashes to 6&ndash;7 chars, saves to <strong>PostgreSQL/MySQL</strong>] &amp; <strong>Decryption Server (80%)</strong> [checks <strong>Redis Cache (TTL)</strong> first, falls back to <strong>DB</strong> indexed on <code>shortURL</code>, returns <strong>301</strong> or <strong>302</strong> redirect]. Daily <strong>Cron</strong> cleans expired DB rows.</p>
+        </div>
+
+        <div class="page-footer-tag">HLD &bull; System Design 1 &bull; Design Tiny URL (Bit.ly) &bull; Cheat Sheet</div>
+        <div class="page-number">Page 8</div>
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 18: Distributed Storage System (Google Drive / Dropbox)</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture17.html">Prev: Payment Gateway</a>
+            &nbsp;|&nbsp;
+            <span>HLD 18 &mdash; Cloud Storage (Google Drive / Dropbox)</span>
+            &nbsp;|&nbsp;
+            <a href="lecture19.html">Next: Online Learning Platform &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Distributed Storage System (Google Drive / Dropbox)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 18 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture18.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Distributed Storage System?</strong> A globally distributed cloud storage platform that supports reliable file upload/download, versioning, sharing with permissions, and cross-device synchronization at scale (e.g., Google Drive, Dropbox).</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (6) + OOS</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.4px; line-height:15.5px;">
+                    <li>User should be allowed to <strong>create account</strong> in our application.</li>
+                    <li>Users can <strong>upload (resumed/disconnected)</strong> and <strong>download</strong> files of various size.</li>
+                    <li><strong>Auto-Sync:</strong> Changes sync across all connected devices automatically (e.g., iPad, iPhone, Samsung).</li>
+                    <li><strong>Share with Permissions:</strong> Share files/folders with other users (read/write roles).</li>
+                    <li><strong>Directory CRUD:</strong> Create, delete, rename folders and organize files.</li>
+                    <li><strong>Quota / storage limit:</strong> Per-user quotas (e.g., 15 GB free on Google Drive; pay to expand).</li>
+                </ol>
+                <p style="font-size:10.8px; color:#8c1c1c; margin-top:3px;"><strong>Out of Scope:</strong> Real-time collaborative doc editing/conflict management (covered in Lecture 10: Google Docs).</p>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements (5)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.8px;">
+                    <li><strong>Scale:</strong> <strong>Millions of users / Billions of files</strong>.</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong> (<strong>Eventual consistency</strong> for cross-device sync; <strong>strong consistency</strong> for metadata).</li>
+                    <li><strong>Large Files:</strong> Support huge files (2&ndash;3 GB, 15 GB within quota).</li>
+                    <li><strong>Latency:</strong> Upload &amp; sync latency should be minimal.</li>
+                    <li><strong>Reliability:</strong> <strong>Secure and durable (No data loss)</strong>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; 3. API Designing</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (3)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.5px;">
+                    <li><strong>User:</strong> Account + storage quota.</li>
+                    <li><strong>Filemetadata:</strong> Name, size, permissions, versions.</li>
+                    <li><strong>Files / Folders:</strong> <em>Key insight:</em> Google Drive does NOT create physical OS folders on disk! Folders &amp; files are both JSON/DB metadata rows distinguished by <code>type</code>. Moving/renaming only updates metadata.</li>
+                </ul>
+            </div>
+            <div class="box" style="font-family:monospace; font-size:9.8px; line-height:14px;">
+                <strong style="font-family:sans-serif; color:#1e3a8a;">Step 3: API Designing (Crucial for this interview!)</strong>
+                <br><strong>Folder Operations:</strong>
+                <br><code>POST /api/v1/folders</code> | <code>GET /api/v1/folders/{folderId}</code>
+                <br><code>GET /api/v1/folders/{folderId}/contents</code> | <code>..other CRUD</code>
+                <br><strong>File Operations:</strong>
+                <br><code>POST /api/v1/files/upload/init</code> (Initialize Upload)
+                <br><code>POST /api/v1/files/{uploadId}/chunks</code> (Upload chunks)
+                <br><code>POST /api/v1/files/uploads/{uploadId}/chunk-url</code>
+                <br><code>POST /api/v1/files/uploads/{uploadId}/commit</code> (Confirm)
+                <br><code>GET /api/v1/files/{fileId}/download</code> | <code>PUT/DEL /api/v1/files/{fileId}</code>
+            </div>
+        </div>
+
+        <div class="two-col" style="margin-top:6px;">
+            <div class="box" style="min-width:0;">
+                <strong style="font-size:11px; color:#1e3a8a;">Scenario 1: Brand New File (First Time Upload)</strong>
+                <pre style="margin:3px 0 0 0; background:#f8fafc; padding:4px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">POST /api/v1/files/upload/init
+Req: { "fileName": "vacation.mp4", "fileSize": 524288000, "parentFolderId": "root" }
+Res: { "fileId": "file_789", "uploadId": "upload_123", "chunkSize": 5MB, "existingChunks": [] }</pre>
+            </div>
+            <div class="box" style="min-width:0;">
+                <strong style="font-size:11px; color:#9a3412;">Scenario 2: Resume Upload (Connection Dropped)</strong>
+                <pre style="margin:3px 0 0 0; background:#fff7ed; padding:4px 6px; border:1px solid #fed7aa; border-radius:4px; font-size:8.6px; line-height:11.5px; white-space:pre-wrap; word-break:break-word;">POST /api/v1/files/upload/init
+Req: { "fileName": "vacation.mp4", "fileSize": 524288000, "resumeUploadId": "upload_123" }
+Res: { "fileId": "file_789", "uploadId": "upload_123", "existingChunks": [1, 2, 3, 4, 5] }</pre>
+            </div>
+        </div>
+
+        <h2 class="section">4. High Level Design (HLD)</h2>
+        <div class="tree-wrap" style="padding:8px;">
+            <svg width="700" height="175" viewBox="0 0 700 175" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr18" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                        <polygon points="0 0, 8 3, 0 6" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <rect x="20" y="16" width="64" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="40" width="64" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="64" width="64" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="88" width="64" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <rect x="20" y="112" width="64" height="18" rx="4" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="52" y="150" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">clients</text>
+
+                <line x1="84" y1="25" x2="146" y2="58" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18)"/>
+                <line x1="84" y1="49" x2="146" y2="66" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18)"/>
+                <line x1="84" y1="73" x2="146" y2="74" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18)"/>
+                <line x1="84" y1="97" x2="146" y2="82" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18)"/>
+                <line x1="84" y1="121" x2="146" y2="90" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18)"/>
+
+                <rect x="149" y="22" width="138" height="110" rx="11" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.7"/>
+                <text x="218" y="72" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="218" y="89" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <rect x="352" y="14" width="134" height="34" rx="8" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="419" y="35" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">User Onboarding Svc</text>
+
+                <rect x="352" y="64" width="134" height="34" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="419" y="85" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">File Uploader Svc</text>
+
+                <rect x="352" y="114" width="134" height="34" rx="8" fill="#ecfdf5" stroke="#065f46" stroke-width="1.5"/>
+                <text x="419" y="135" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e293b">File Metadata Svc</text>
+
+                <line x1="287" y1="54" x2="349" y2="33" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+                <line x1="287" y1="78" x2="349" y2="81" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+                <line x1="287" y1="102" x2="349" y2="128" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+
+                <ellipse cx="586" cy="31" rx="54" ry="20" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+                <text x="586" y="35" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369a1">User DB</text>
+
+                <ellipse cx="586" cy="81" rx="54" ry="20" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
+                <text x="586" y="85" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#991b1b">Blob</text>
+
+                <ellipse cx="586" cy="131" rx="54" ry="20" fill="#fff7ed" stroke="#9a3412" stroke-width="1.5"/>
+                <text x="586" y="135" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#9a3412">Metadb</text>
+
+                <line x1="486" y1="31" x2="529" y2="31" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+                <line x1="486" y1="81" x2="529" y2="81" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+                <line x1="486" y1="131" x2="529" y2="131" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr18)"/>
+            </svg>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 18: Google Drive / Dropbox</div>
+        <div class="page-number">Page 1 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Design (Low Level) &mdash; Full Architecture Diagram</h2>
+        <div class="tree-wrap" style="padding:5px;">
+            <svg width="705" height="390" viewBox="0 0 705 390" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr18d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- Magnified Client Box -->
+                <rect x="6" y="116" width="84" height="148" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.4"/>
+                <rect x="14" y="124" width="68" height="20" rx="4" fill="#fff" stroke="#475569" stroke-width="1"/>
+                <text x="48" y="137" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">watcher</text>
+
+                <rect x="14" y="148" width="68" height="24" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1"/>
+                <text x="48" y="159" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#0369a1">Local Metadata</text>
+                <text x="48" y="168" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#0369a1">Index</text>
+
+                <rect x="14" y="176" width="68" height="20" rx="4" fill="#fef3c7" stroke="#b45309" stroke-width="1"/>
+                <text x="48" y="189" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#92400e">chunker</text>
+
+                <rect x="14" y="200" width="68" height="24" rx="4" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1"/>
+                <text x="48" y="211" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">Upload</text>
+                <text x="48" y="220" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#1e293b">manager</text>
+
+                <rect x="14" y="228" width="68" height="20" rx="4" fill="#ecfdf5" stroke="#065f46" stroke-width="1"/>
+                <text x="48" y="241" text-anchor="middle" font-size="8" font-weight="bold" fill="#065f46">Sync Engine</text>
+                <text x="48" y="276" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">client</text>
+
+                <!-- Clients Stack -->
+                <rect x="114" y="138" width="44" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="114" y="164" width="44" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="114" y="190" width="44" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="114" y="216" width="44" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="136" y="250" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">clients</text>
+
+                <line x1="90" y1="190" x2="112" y2="173" stroke="#1e293b" stroke-width="1" marker-end="url(#arr18d)"/>
+
+                <!-- LB & API GW -->
+                <rect x="192" y="106" width="76" height="132" rx="9" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="230" y="164" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">LB &amp; API</text>
+                <text x="230" y="178" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">Gateway</text>
+
+                <line x1="158" y1="147" x2="190" y2="147" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="158" y1="173" x2="190" y2="165" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="158" y1="199" x2="190" y2="185" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="158" y1="225" x2="190" y2="205" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+
+                <!-- Services -->
+                <rect x="308" y="42" width="104" height="32" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="360" y="56" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">User Onboarding</text>
+                <text x="360" y="67" text-anchor="middle" font-size="9" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="308" y="106" width="104" height="36" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="360" y="122" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">File Uploader</text>
+                <text x="360" y="133" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="308" y="198" width="104" height="34" rx="6" fill="#ecfdf5" stroke="#065f46" stroke-width="1.4"/>
+                <text x="360" y="213" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">File Metadata</text>
+                <text x="360" y="224" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="304" y="256" width="76" height="28" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+                <text x="342" y="268" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Read/Download</text>
+                <text x="342" y="278" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="292" y="328" width="76" height="30" rx="6" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.4"/>
+                <text x="330" y="347" text-anchor="middle" font-size="10" font-weight="bold" fill="#6b21a8">Sync Svc</text>
+                <text x="330" y="370" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">1. Pull  |  2. Push (Fanout)</text>
+
+                <!-- GW Arrows -->
+                <line x1="268" y1="124" x2="306" y2="62" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="268" y1="150" x2="306" y2="128" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="268" y1="184" x2="306" y2="210" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="268" y1="214" x2="302" y2="262" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="250" y1="238" x2="294" y2="332" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <text x="294" y="302" text-anchor="middle" font-size="8" fill="#334155">-refresh/pull</text>
+
+                <!-- User DB -->
+                <ellipse cx="520" cy="40" rx="44" ry="18" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+                <text x="520" y="44" text-anchor="middle" font-size="10" font-weight="bold" fill="#0369a1">User DB</text>
+                <line x1="412" y1="54" x2="474" y2="42" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <line x1="412" y1="114" x2="482" y2="54" stroke="#1e293b" stroke-width="1" marker-end="url(#arr18d)"/>
+
+                <!-- S3 + Direct Signed URL -->
+                <ellipse cx="536" cy="116" rx="34" ry="20" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
+                <text x="536" y="120" text-anchor="middle" font-size="11" font-weight="bold" fill="#991b1b">S3</text>
+                <line x1="412" y1="120" x2="500" y2="117" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <text x="456" y="132" text-anchor="middle" font-size="7.5" fill="#991b1b">- generate pre-signed url</text>
+
+                <!-- Direct Client -> S3 arc -->
+                <path d="M 138 138 Q 280 -10 526 96" fill="none" stroke="#991b1b" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#arr18d)"/>
+
+                <!-- Validator Svc & Deduplication Svc -->
+                <rect x="612" y="72" width="84" height="26" rx="5" fill="#fff" stroke="#475569" stroke-width="1.2"/>
+                <text x="654" y="84" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">Validator Svc</text>
+
+                <rect x="606" y="128" width="92" height="26" rx="5" fill="#fff" stroke="#475569" stroke-width="1.2"/>
+                <text x="652" y="140" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Deduplication</text>
+                <text x="652" y="150" text-anchor="middle" font-size="8.2" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <line x1="610" y1="88" x2="568" y2="106" stroke="#1e293b" stroke-width="1" marker-end="url(#arr18d)"/>
+                <line x1="604" y1="138" x2="568" y2="124" stroke="#1e293b" stroke-width="1" marker-end="url(#arr18d)"/>
+                <!-- File Uploader -> Validator Svc -->
+                <path d="M 412 108 Q 510 56 610 80" fill="none" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+
+                <!-- Redis -->
+                <ellipse cx="520" cy="176" rx="34" ry="16" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.4"/>
+                <text x="520" y="180" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#854d0e">Redis</text>
+                <text x="520" y="202" text-anchor="middle" font-size="6.8" fill="#475569">(uploadID, chunkId bitmap, retry count)</text>
+                <line x1="412" y1="136" x2="488" y2="168" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+
+                <!-- File Uploader -> Metadata Svc -->
+                <line x1="360" y1="142" x2="360" y2="195" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <text x="318" y="172" text-anchor="middle" font-size="7" fill="#334155">- update metadata</text>
+                <text x="318" y="180" text-anchor="middle" font-size="7" fill="#334155">after final commit</text>
+
+                <!-- Metadb -->
+                <ellipse cx="528" cy="244" rx="44" ry="18" fill="#fff7ed" stroke="#9a3412" stroke-width="1.4"/>
+                <text x="528" y="248" text-anchor="middle" font-size="10" font-weight="bold" fill="#9a3412">Metadb</text>
+                <line x1="412" y1="220" x2="484" y2="239" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+
+                <!-- Kafka (File Uploader Svc -> Kafka, Sync Svc -> Kafka) -->
+                <rect x="424" y="294" width="66" height="28" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="457" y="312" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#92400e">Kafka</text>
+                <path d="M 396 142 Q 446 210 452 292" fill="none" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr18d)"/>
+                <line x1="368" y1="336" x2="422" y2="314" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr18d)"/>
+
+                <!-- Read/Download & Sync -> Metadata -->
+                <line x1="346" y1="256" x2="356" y2="234" stroke="#1e293b" stroke-width="1" marker-end="url(#arr18d)"/>
+                <text x="394" y="274" text-anchor="middle" font-size="7.5" fill="#334155">- generate signed url</text>
+                <line x1="326" y1="328" x2="328" y2="234" stroke="#6b21a8" stroke-width="1" stroke-dasharray="2,2" marker-end="url(#arr18d)"/>
+
+                <!-- Sync Push back to clients -->
+                <path d="M 292 345 Q 160 345 140 254" fill="none" stroke="#6b21a8" stroke-width="1.1" marker-end="url(#arr18d)"/>
+                <text x="200" y="336" text-anchor="middle" font-size="7.8" fill="#6b21a8">- update with latest version change</text>
+            </svg>
+        </div>
+
+        <h3 class="subsection">6-Step Chunked Upload Flow (From Whiteboard)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:10.6px; line-height:14.5px; min-width:0;">
+                <strong>Step 1: Initiate Upload (by <code>File Uploader Svc</code>)</strong>
+                <pre style="margin:2px 0 4px 0; background:#f8fafc; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.4px; line-height:11px; white-space:pre-wrap; word-break:break-word;">POST /files/upload/init
+Req: { "fileName": "video.mp4", "fileSize": 52428800, "parentFolderId": "root121413" }
+Res: { "fileId": "F123", "uploadId": "U456", "chunkSize": 5MB, "existingChunks": [] }</pre>
+                <strong>Step 2:</strong> Local <code>Chunker Svc</code> splits file by <code>chunkSize</code> &amp; generates <code>SHA256</code> of each chunk <code>[0..9]</code>.
+            </div>
+            <div class="box" style="font-size:10.6px; line-height:14.5px; min-width:0;">
+                <strong>Step 3: Client asks for signed URL for chunk N</strong>
+                <pre style="margin:2px 0 4px 0; background:#f8fafc; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:8.4px; line-height:11px; white-space:pre-wrap; word-break:break-word;">POST /upload/chunk-url { "uploadId": "upload123", "chunkId": 3, "chunkHash": "xyz123" }
+&rarr; Validates uploadId &amp; chunkId, checks permission &rarr; { "signedUrl": "https://s3...." }</pre>
+                <strong>Step 4:</strong> Upload chunks directly to S3 (<strong>parallelly 3 at a time</strong>).<br>
+                <strong>Step 5:</strong> Commit: <code>POST /uploads/{uploadId}/commit</code>.<br>
+                <strong>Step 6:</strong> <code>FileUploader Svc</code> calls <code>MetadataSvc</code> to save in <code>Metadb</code> &amp; publish change event to <code>Kafka</code> so <code>Sync Svc</code> notifies all devices.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 18: Google Drive / Dropbox</div>
+        <div class="page-number">Page 2 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Details &mdash; Schemas, Sync, Delta Updates &amp; Optimizations</h2>
+
+        <h3 class="subsection">A. Client Components &amp; Cross-Device Sync (Pull + Push/Fanout)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:11.2px; line-height:15.5px;">
+                <strong>Inside the Client App (5 Modules):</strong>
+                <ol style="margin-top:3px; padding-left:18px;">
+                    <li><strong>Watcher:</strong> Watches local folder for new or modified files and triggers Upload Manager.</li>
+                    <li><strong>Local Metadata Index:</strong> Stores local file versions &amp; chunk hashes to detect duplicates or edited chunks.</li>
+                    <li><strong>Chunker:</strong> Splits files larger than <code>5MB</code> into uniform chunks and computes <code>SHA256</code> per chunk.</li>
+                    <li><strong>Upload Manager:</strong> Uploads tiny files directly, or uploads 3 chunks concurrently via S3 pre-signed URLs.</li>
+                    <li><strong>Sync Engine:</strong> Keeps local folder synced with cloud.</li>
+                </ol>
+            </div>
+            <div class="box" style="font-size:11.2px; line-height:15.5px;">
+                <strong>Sync Service (<code>1. Pull</code> &amp; <code>2. Push/Fanout</code>):</strong>
+                <ul style="margin-top:3px; padding-left:16px;">
+                    <li><strong>Pull (Refresh):</strong> When client comes online, <code>Sync Engine</code> sends its <code>Local Metadata Index</code> to <code>Sync Svc</code> &rarr; compares versions with <code>File Metadata Svc</code> &rarr; downloads outdated/missing files.</li>
+                    <li><strong>Push (Fanout):</strong> When a file changes, <code>File Uploader Svc</code> publishes an event to <code>Kafka</code> &rarr; <code>Sync Svc</code> fans out notifications to connected devices so they auto-download the latest version.</li>
+                    <li><strong>Delta Sync (Modified Files):</strong> If only 1 chunk of a huge file is edited, only that chunk's <code>SHA256</code> mismatches &rarr; only that chunk is re-uploaded (unchanged chunks stay <code>v1</code>, edited chunk becomes <code>v2</code>!).</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 class="subsection">B. Metadata DB Schemas (All 7 Tables from Whiteboard)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:10.3px; line-height:14px;">
+                <strong>1. <code>UserDB</code>:</strong> <code>userId</code>, <code>emailId</code>, <code>password</code>, <code>createdDate</code>, <code>..metadata</code> (+ free quota).
+                <br><strong>2. <code>Folder</code>:</strong> <code>folder_id</code>, <code>parent_folder_id (root = NULL)</code>, <code>owner_id</code>, <code>name</code>, <code>created_at</code>, <code>..metadata</code>.
+                <br><strong>3. <code>Files</code>:</strong> <code>file_id</code>, <code>parent_folder_id</code>, <code>owner_id</code>, <code>name</code>, <code>size_bytes</code>, <code>current_version_id</code>, <code>created_at</code>, <code>is_deleted</code>, <code>..metadata</code>.
+                <br><strong>4. <code>File_versions</code>:</strong> <code>version_id</code>, <code>file_id</code>, <code>size_bytes</code>, <code>created_by</code>, <code>created_at</code>.
+            </div>
+            <div class="box" style="font-size:10.3px; line-height:14px;">
+                <strong>5. <code>File_version_chunks</code>:</strong> <code>version_id</code>, <code>chunk_index</code>, <code>chunk_id</code>.
+                <br><strong>6. <code>Chunks</code>:</strong> <code>chunk_id</code>, <code>object_key s3://bucket/path</code>, <code>size_bytes</code>, <code>checksum -- content hash</code>, <code>created_at</code>.
+                <br><strong>7. <code>Permissions</code>:</strong> <code>permission_id</code>, <code>resource_type (file/folder)</code>, <code>resource_id</code>, <code>userId</code>, <code>role</code>, <code>created_at</code>, <code>..metadata</code>.
+                <br><strong>Download Flow:</strong> <code>Read/Download Svc</code> checks <code>Permissions</code> via <code>File Metadata Svc</code> &rarr; generates S3 signed URL for direct download.
+            </div>
+        </div>
+
+        <h3 class="subsection">C. Follow-up Optimizations (Async Validation + Chunk Deduplication)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:11.2px; line-height:15.5px;">
+                <strong style="color:#8c1c1c;">Why Validate Async After Commit (<code>Validator Svc</code>):</strong>
+                <p style="margin-top:3px;">Validating <code>SHA256</code> on <em>every</em> chunk upload for 15&ndash;20 GB files would consume all CPU of <code>File Uploader Svc</code>. Instead, trigger <code>Validator Svc</code> <strong>asynchronously after <code>/commit</code></strong> (explains Google Drive's brief "processing" state after upload finishes). Plus async virus scan &amp; thumbnail generation.</p>
+            </div>
+            <div class="box" style="font-size:11.2px; line-height:15.5px;">
+                <strong style="color:#065f46;">Chunk Deduplication (<code>20MB</code> vs <code>17MB</code> Grid):</strong>
+                <p style="margin-top:3px;">Using a uniform <code>5MB</code> chunk size (<code>20MB</code> = 4&times;5MB; <code>17MB</code> = 3&times;5MB + 1&times;2MB), identical chunks uploaded by different users produce the <strong>exact same <code>SHA256</code></strong>. <code>Deduplication Svc</code> deletes duplicate chunks and reuses existing S3 chunk pointers!</p>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 18: Google Drive / Dropbox</div>
+        <div class="page-number">Page 3 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section" id="cheatsheet">Quick Cheat Sheet &amp; Source Flags</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Concept / Service</th>
+                    <th>Tech / Mechanism</th>
+                    <th>Why It's Used</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Direct S3 Upload</strong></td>
+                    <td><code>File Uploader Svc</code> &rarr; Pre-signed S3 PUT URL</td>
+                    <td>Bypasses API Gateway &amp; backend servers for large 5MB chunks (3 in parallel)</td>
+                </tr>
+                <tr>
+                    <td><strong>Temp Upload State</strong></td>
+                    <td><code>Redis</code> (<code>uploadID</code>, <code>chunkId bitmap</code>, <code>retry count</code>)</td>
+                    <td>Fast chunk tracking &amp; resume support with TTL without hitting <code>Metadb</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Integrity &amp; Dedup</strong></td>
+                    <td><code>SHA256</code> chunk hash + <code>Validator Svc</code> + <code>Deduplication Svc</code></td>
+                    <td>Async post-commit verification; uniform 5MB chunks enable cross-user dedup</td>
+                </tr>
+                <tr>
+                    <td><strong>Cross-Device Sync</strong></td>
+                    <td><code>Kafka</code> + <code>Sync Svc</code> (Pull + Push/Fanout)</td>
+                    <td>Eventual consistency sync using <code>Local Metadata Index</code> version comparison</td>
+                </tr>
+                <tr>
+                    <td><strong>Folder Hierarchy</strong></td>
+                    <td><code>Folder</code> &amp; <code>Files</code> tables in <code>Metadb</code></td>
+                    <td>Virtual folders via metadata (move/rename only updates metadata, not S3)</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:12px;">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Key Numbers to Remember</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <code>Millions of users</code> / <code>Billions of files</code></li>
+                    <li><strong>Free Quota:</strong> <code>15 GB</code> per user (Google Drive example)</li>
+                    <li><strong>Chunk Size:</strong> <code>5 MB</code> uniform (4&ndash;8 MB range)</li>
+                    <li><strong>Parallel Uploads:</strong> <code>3 chunks</code> at a time</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.3px; line-height:15.5px;">
+                    <li><strong>Whiteboard typo:</strong> Step 3 says <code>generates pre-singed PUT url</code> (pre-signed).</li>
+                    <li><strong>API Path discrepancy:</strong> Top API list writes <code>POST /api/v1/files/uploads/{uploadId}/chunk-url</code>, while Step 3 writes <code>POST /upload/chunk-url</code>.</li>
+                    <li><strong>Commit Step 6:</strong> Whiteboard writes `FileUploader` calls `MetadataSvc` after commit, while transcript mentions `Validator Svc` runs asynchronously after commit.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 18: Google Drive / Dropbox</div>
+        <div class="page-number">Page 4 of 4</div>
+    </div>
+</body>
+
+</html>

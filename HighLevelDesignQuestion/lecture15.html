@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HLD Notes - System Design 15: Scalable Notification System</title>
+    <link rel="stylesheet" href="../notebook.css">
+</head>
+
+<body>
+    <div class="nav-bar">
+        <div>
+            <a href="../index.html#hld-questions">&larr; Notes Hub (HLD)</a>
+            &nbsp;|&nbsp;
+            <a href="lecture14.html">Prev: Top K Leaderboard</a>
+            &nbsp;|&nbsp;
+            <span>HLD 15 &mdash; Scalable Notification System</span>
+            &nbsp;|&nbsp;
+            <a href="lecture16.html">Next: Distributed Logging &rarr;</a>
+        </div>
+        <div class="nav-actions">
+            <a href="#cheatsheet">Jump to Cheat Sheet</a>
+            <button class="nav-btn" onclick="window.print()">Print / Save PDF</button>
+        </div>
+    </div>
+
+    <!-- ============ PAGE 1 ============ -->
+    <div class="page">
+        <div class="topic-title">Design Notification System (SMS / OTP / Email &amp; Push)</div>
+        <div class="topic-sub">High Level Design (HLD) &bull; System Design 15 &mdash; InterviewWithBunny &bull; Complete notes from <code>lecture15.txt</code> + Whiteboard</div>
+
+        <p><strong>What is a Notification System?</strong> A software-based service designed to deliver timely, relevant messages to users or recipients through various channels such as <strong>Email</strong>, <strong>SMS</strong>, <strong>Push / In-App messages</strong>, or <strong>Bank OTPs</strong>. Unlike earlier lectures where we used a 3rd-party notification service, here we are building an <strong>industry-level Notification Service</strong> itself that third-party apps (Amazon, Flipkart, Uber) integrate with via open APIs.</p>
+
+        <h2 class="section">1. Requirement Gathering (Step 1)</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Functional Requirements (5)</strong>
+                <ol style="margin-top:4px; padding-left:18px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Multiple Delivery Channels:</strong> Support Email, SMS, Push notifications, and In-App messages (plus critical Bank OTPs).</li>
+                    <li><strong>Dynamic Templates:</strong> Create, update, and manage notification templates with dynamic content (e.g., Flipkart persona: Friend 1 gets iPhone deal text, Friend 2 gets Samsung Galaxy text using the same template).</li>
+                    <li><strong>User Preferences:</strong> Allow end users to configure notification preferences per channel and type (e.g., user wants Email only, no SMS).</li>
+                    <li><strong>Immediate &amp; Scheduled Delivery:</strong> Real-time delivery for OTPs/events; scheduled delivery for promotional campaigns.</li>
+                    <li><strong>Track Delivery Status (Reporting):</strong> Dashboard for clients to check whether messages are <code>PENDING</code>, <code>SENT</code>, <code>DELIVERED</code>, etc.</li>
+                </ol>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Non-Functional Requirements</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <strong>1M+ notifications/min</strong> (e.g., every order placed on Amazon sends notifications through our service).</li>
+                    <li><strong>CAP Theorem:</strong> <strong>Availability &gt;&gt; Consistency</strong>. Sending notifications must stay available. Eventual consistency (a few seconds delay when a template or user preference is updated) is totally fine. <em>(Note: Consistency &ne; Latency!)</em></li>
+                    <li><strong>Latency (Split by Priority):</strong>
+                        <br>&bull; <strong>Real-time delivery</strong> for high-priority notifications (<strong>OTP</strong>) &mdash; otherwise OTP expires &amp; auth fails.
+                        <br>&bull; <strong>5&ndash;10s delay</strong> is acceptable for promotional notifications.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h2 class="section">2. Core Entities &amp; 3. API Designing</h2>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#065f46;">Step 2: Core Entities (5)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16.5px;">
+                    <li><strong>User + Client:</strong> <em>Crucial distinction!</em>
+                        <br>&bull; <strong>Client:</strong> The organization/app (Amazon, Flipkart, Uber) calling our API.
+                        <br>&bull; <strong>User:</strong> The actual person using Amazon/Flipkart who owns personal notification preferences (Amazon doesn't store these; we do).</li>
+                    <li><strong>NotificationPreferences:</strong> Per-user channel opt-in/out.</li>
+                    <li><strong>NotificationContent:</strong> Actual message/payload sent.</li>
+                    <li><strong>Template:</strong> Reusable message format with variables.</li>
+                    <li><strong>DeliveryStatus:</strong> Tracking state of each notification.</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Step 3: API Endpoints</strong>
+                <div style="font-family:monospace; font-size:10.3px; line-height:15px; margin-top:4px;">
+                    <div><strong>Send Notification:</strong><br><code>POST /api/v1/notifications { templateId, recipientId, variables, channels?, priority?, scheduledAt? }</code></div>
+                    <div style="margin-top:3px;"><strong>Check Status:</strong><br><code>GET /api/v1/notifications/{notificationId}/status</code></div>
+                    <div style="margin-top:3px;"><strong>Template Design (CRUD):</strong><br><code>POST /api/v1/templates</code><br><code>GET /api/v1/templates/{templateId}/{version}</code><br><code>..CRUD</code> (update, delete)</div>
+                    <div style="margin-top:3px;"><strong>User Preference:</strong> <code>PUT /api/v1/preferences</code>
+                    <pre style="margin:2px 0 0 0; background:#f8fafc; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:9.4px; line-height:12px;">{ "externalUserId": "1234", "clientId": "uber",
+  "preferences": { "email": true, "sms": false, "inApp": true } }</pre></div>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="section">4. High Level Designing (HLD)</h2>
+        <div class="tree-wrap" style="padding:8px;">
+            <svg width="700" height="215" viewBox="0 0 700 215" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr15" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                        <polygon points="0 0, 8 3, 0 6" fill="#1e293b"/>
+                    </marker>
+                </defs>
+                <!-- Clients -->
+                <rect x="16" y="20" width="66" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1.4"/>
+                <rect x="16" y="48" width="66" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1.4"/>
+                <rect x="16" y="76" width="66" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1.4"/>
+                <rect x="16" y="104" width="66" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1.4"/>
+                <rect x="16" y="132" width="66" height="22" rx="4" fill="#fff" stroke="#334155" stroke-width="1.4"/>
+                <text x="49" y="174" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">clients</text>
+                <text x="49" y="188" text-anchor="middle" font-size="10.5" fill="#475569">(Amazon/Uber)</text>
+
+                <line x1="82" y1="31" x2="146" y2="75" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+                <line x1="82" y1="59" x2="146" y2="85" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+                <line x1="82" y1="87" x2="146" y2="95" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+                <line x1="82" y1="115" x2="146" y2="105" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+                <line x1="82" y1="143" x2="146" y2="115" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+
+                <!-- API GW -->
+                <rect x="149" y="34" width="150" height="122" rx="12" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.8"/>
+                <text x="224" y="84" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">API Gateway</text>
+                <text x="224" y="100" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e3a8a">&amp;</text>
+                <text x="224" y="116" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">Load Balancer</text>
+
+                <!-- Services -->
+                <rect x="364" y="16" width="114" height="38" rx="9" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.5"/>
+                <text x="421" y="39" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">Template Svc</text>
+
+                <rect x="364" y="78" width="114" height="44" rx="9" fill="#ecfdf5" stroke="#065f46" stroke-width="1.5"/>
+                <text x="421" y="97" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">User Preference</text>
+                <text x="421" y="111" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <rect x="364" y="148" width="114" height="40" rx="9" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="421" y="172" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">Notification Svc</text>
+
+                <line x1="299" y1="68" x2="361" y2="38" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+                <line x1="299" y1="96" x2="361" y2="100" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+                <line x1="299" y1="124" x2="361" y2="164" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+
+                <!-- DBs & Provider -->
+                <ellipse cx="592" cy="35" rx="60" ry="24" fill="#fff7ed" stroke="#9a3412" stroke-width="1.6"/>
+                <text x="592" y="39" text-anchor="middle" font-size="12" font-weight="bold" fill="#9a3412">Template DB</text>
+
+                <ellipse cx="592" cy="100" rx="60" ry="24" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.6"/>
+                <text x="592" y="104" text-anchor="middle" font-size="12" font-weight="bold" fill="#0369a1">UserPref DB</text>
+
+                <ellipse cx="592" cy="168" rx="76" ry="30" fill="#fee2e2" stroke="#991b1b" stroke-width="1.6"/>
+                <text x="592" y="160" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#991b1b">Notification</text>
+                <text x="592" y="173" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#991b1b">Provider</text>
+                <text x="592" y="186" text-anchor="middle" font-size="10" fill="#7f1d1d">(Email/inAPP/SMS)</text>
+
+                <line x1="478" y1="35" x2="529" y2="35" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+                <line x1="478" y1="100" x2="529" y2="100" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+                <line x1="478" y1="158" x2="540" y2="115" stroke="#1e293b" stroke-width="1.3" marker-end="url(#arr15)"/>
+                <line x1="478" y1="168" x2="513" y2="168" stroke="#1e293b" stroke-width="1.4" marker-end="url(#arr15)"/>
+            </svg>
+        </div>
+        <p style="font-size:11.6px;">In HLD, <code>Notification Provider</code> is blackboxed. In LLD (Page 2&ndash;4), we expand it into async Kafka queues, Outbox+CDC durability, fast OTP path, channel providers, caching, rate limiters, and reporting.</p>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 15: Notification System</div>
+        <div class="page-number">Page 1 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 2 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Design (LLD) &mdash; Full Architecture Diagram</h2>
+        <div class="tree-wrap" style="padding:6px;">
+            <svg width="705" height="535" viewBox="0 0 705 535" xmlns="http://www.w3.org/2000/svg" style="font-family:'Architects Daughter', 'Comic Sans MS', cursive, sans-serif;">
+                <defs>
+                    <marker id="arr15d" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto">
+                        <polygon points="0 0, 7 2.5, 0 5" fill="#1e293b"/>
+                    </marker>
+                </defs>
+
+                <!-- Clients -->
+                <rect x="8" y="218" width="42" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="241" width="42" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="264" width="42" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="287" width="42" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <rect x="8" y="310" width="42" height="18" rx="3" fill="#fff" stroke="#334155" stroke-width="1.2"/>
+                <text x="29" y="346" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">clients</text>
+                <text x="29" y="358" text-anchor="middle" font-size="9" fill="#475569">(Amazon/Uber)</text>
+
+                <line x1="50" y1="227" x2="72" y2="255" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="50" y1="250" x2="72" y2="265" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="50" y1="273" x2="72" y2="273" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="50" y1="296" x2="72" y2="283" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="50" y1="319" x2="72" y2="293" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <!-- API GW & LB -->
+                <rect x="75" y="196" width="104" height="148" rx="10" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.6"/>
+                <text x="127" y="218" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a8a">API Gateway</text>
+                <text x="127" y="231" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">&amp; Load Balancer</text>
+                <text x="127" y="254" text-anchor="middle" font-size="8.5" fill="#334155">- Authentication</text>
+                <text x="127" y="266" text-anchor="middle" font-size="8.5" fill="#334155">&amp; Authorisation</text>
+                <text x="127" y="278" text-anchor="middle" font-size="8.5" fill="#8c1c1c" font-weight="bold">- Rate Limiting (imp)</text>
+                <text x="127" y="290" text-anchor="middle" font-size="8.5" fill="#334155">- Routing</text>
+                <text x="127" y="302" text-anchor="middle" font-size="8.5" fill="#334155">- Round-Robin Algo</text>
+
+                <!-- Reporting Svc -->
+                <rect x="195" y="56" width="84" height="32" rx="7" fill="#f3e8ff" stroke="#6b21a8" stroke-width="1.4"/>
+                <text x="237" y="76" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#6b21a8">Reporting Svc</text>
+
+                <!-- Template Svc -->
+                <rect x="195" y="138" width="84" height="32" rx="7" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.4"/>
+                <text x="237" y="158" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Template Svc</text>
+
+                <!-- Notification Svc -->
+                <rect x="195" y="252" width="88" height="36" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                <text x="239" y="274" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e293b">Notification Svc</text>
+
+                <!-- User Preference Svc -->
+                <rect x="195" y="424" width="88" height="36" rx="7" fill="#ecfdf5" stroke="#065f46" stroke-width="1.4"/>
+                <text x="239" y="440" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">User Preference</text>
+                <text x="239" y="452" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">Svc</text>
+
+                <!-- GW Arrows -->
+                <line x1="158" y1="196" x2="205" y2="90" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="179" y1="220" x2="205" y2="172" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="179" y1="270" x2="192" y2="270" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="158" y1="344" x2="194" y2="430" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <!-- Notification Evnt (BQ) -->
+                <ellipse cx="348" cy="36" rx="48" ry="22" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+                <text x="348" y="33" text-anchor="middle" font-size="10" font-weight="bold" fill="#0369a1">Notification</text>
+                <text x="348" y="45" text-anchor="middle" font-size="10" font-weight="bold" fill="#0369a1">Evnt (BQ)</text>
+
+                <!-- Template DB -->
+                <ellipse cx="348" cy="94" rx="45" ry="20" fill="#fff7ed" stroke="#9a3412" stroke-width="1.5"/>
+                <text x="348" y="98" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#9a3412">Template DB</text>
+                <line x1="279" y1="145" x2="314" y2="112" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <!-- Dlvy Cons -->
+                <rect x="336" y="138" width="66" height="24" rx="5" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+                <text x="369" y="154" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e293b">Dlvy Cons</text>
+
+                <!-- Kafka (delivery_status) -->
+                <rect x="424" y="152" width="76" height="28" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="462" y="165" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#92400e">Kafka</text>
+                <text x="462" y="175" text-anchor="middle" font-size="7.8" fill="#78350f">(delivery_status)</text>
+
+                <line x1="424" y1="162" x2="404" y2="154" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="362" y1="138" x2="352" y2="60" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <!-- Notifications / Notification Outbox DB -->
+                <ellipse cx="358" cy="204" rx="56" ry="22" fill="#fff7ed" stroke="#9a3412" stroke-width="1.5"/>
+                <text x="358" y="201" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#9a3412">Notifications</text>
+                <text x="358" y="213" text-anchor="middle" font-size="8.8" font-weight="bold" fill="#9a3412">Notification Outbox</text>
+                <text x="292" y="206" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#475569">ABC</text>
+
+                <line x1="368" y1="162" x2="364" y2="181" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="279" y1="64" x2="300" y2="44" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <line x1="264" y1="88" x2="318" y2="184" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <text x="304" y="140" text-anchor="middle" font-size="8.5" fill="#334155">-read</text>
+
+                <!-- Notification Svc -> Outbox (-write) AND -> Notification Queue (fast OTP path) -->
+                <line x1="268" y1="252" x2="314" y2="220" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <text x="280" y="232" text-anchor="middle" font-size="8.5" fill="#334155">-write</text>
+                <line x1="283" y1="274" x2="302" y2="274" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <!-- CDC -->
+                <rect x="378" y="235" width="38" height="17" rx="4" fill="#fff" stroke="#475569" stroke-width="1.2"/>
+                <text x="397" y="247" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#1e293b">CDC</text>
+                <line x1="372" y1="226" x2="386" y2="235" stroke="#1e293b" stroke-width="1.1"/>
+                <line x1="392" y1="252" x2="382" y2="266" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+                <text x="404" y="262" text-anchor="middle" font-size="8" fill="#334155">-write</text>
+
+                <!-- Notification Queue (Kafka) -->
+                <rect x="304" y="268" width="108" height="44" rx="9" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+                <text x="358" y="287" text-anchor="middle" font-size="10" font-weight="bold" fill="#92400e">Notification Queue</text>
+                <text x="358" y="300" text-anchor="middle" font-size="9.5" fill="#78350f">(kafka)</text>
+
+                <!-- Topics list -->
+                <text x="312" y="325" font-family="monospace" font-size="7.8" fill="#1e293b">notifications.critical.email / .sms / .push</text>
+                <text x="312" y="336" font-family="monospace" font-size="7.8" fill="#1e293b">notifications.standard.email / .sms / .push</text>
+                <text x="312" y="347" font-family="monospace" font-size="7.8" fill="#1e293b">notifications.promotional.email / .sms / .push</text>
+                <text x="312" y="358" font-family="monospace" font-size="7.8" fill="#8c1c1c">notifications.bulk.email | .retry | .dlq</text>
+
+                <!-- Providers -->
+                <rect x="468" y="218" width="84" height="34" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="510" y="233" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">SMS Svc</text>
+                <text x="510" y="245" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Provider</text>
+
+                <rect x="468" y="262" width="84" height="34" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="510" y="277" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Email Svc</text>
+                <text x="510" y="289" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Provider</text>
+
+                <rect x="468" y="306" width="84" height="34" rx="6" fill="#eef2ff" stroke="#1e3a8a" stroke-width="1.3"/>
+                <text x="510" y="321" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">inAPP Svc</text>
+                <text x="510" y="333" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Provider</text>
+
+                <!-- OTP Svc (stacked) -->
+                <rect x="488" y="352" width="76" height="22" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.2"/>
+                <rect x="485" y="355" width="76" height="22" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.2"/>
+                <rect x="482" y="358" width="76" height="22" rx="5" fill="#fee2e2" stroke="#991b1b" stroke-width="1.4"/>
+                <text x="520" y="373" text-anchor="middle" font-size="10" font-weight="bold" fill="#991b1b">OTP Svc</text>
+
+                <!-- Queue -> Providers -->
+                <line x1="412" y1="276" x2="465" y2="238" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="412" y1="286" x2="465" y2="279" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="412" y1="296" x2="465" y2="320" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="412" y1="306" x2="479" y2="364" stroke="#991b1b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <!-- Providers -> Kafka delivery_status -->
+                <line x1="478" y1="218" x2="462" y2="182" stroke="#475569" stroke-width="1" marker-end="url(#arr15d)"/>
+                <line x1="472" y1="262" x2="454" y2="182" stroke="#475569" stroke-width="1" marker-end="url(#arr15d)"/>
+                <line x1="468" y1="312" x2="446" y2="182" stroke="#475569" stroke-width="1" marker-end="url(#arr15d)"/>
+
+                <!-- External Providers & Rate Limiter -->
+                <ellipse cx="644" cy="196" rx="44" ry="15" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.3"/>
+                <text x="644" y="200" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#854d0e">Rate Limiter</text>
+                <line x1="552" y1="224" x2="606" y2="205" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <rect x="582" y="224" width="82" height="24" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="623" y="240" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Twilio/MSG91</text>
+                <line x1="552" y1="236" x2="579" y2="236" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <rect x="582" y="266" width="102" height="24" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="633" y="282" text-anchor="middle" font-size="9.2" font-weight="bold" fill="#1e293b">SendGrid/AmazonSES</text>
+                <line x1="552" y1="278" x2="579" y2="278" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <rect x="582" y="310" width="76" height="24" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+                <text x="620" y="326" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">FCM/APNS</text>
+                <line x1="552" y1="322" x2="579" y2="322" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <text x="582" y="350" font-size="8" fill="#334155">FCM (Firebase Cloud Messaging)</text>
+                <text x="582" y="361" font-size="8" fill="#334155">APNS (Apple Push Notification Service)</text>
+
+                <!-- UserPref Flow Bottom -->
+                <rect x="304" y="434" width="66" height="32" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+                <text x="337" y="454" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#92400e">Kafka</text>
+                <text x="337" y="478" text-anchor="middle" font-size="8" font-family="monospace" fill="#334155">- topic: user_preference</text>
+                <line x1="283" y1="446" x2="301" y2="449" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <rect x="388" y="434" width="74" height="32" rx="6" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+                <text x="425" y="448" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">User Pref</text>
+                <text x="425" y="459" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">Consumer</text>
+                <line x1="370" y1="450" x2="385" y2="450" stroke="#1e293b" stroke-width="1.2" marker-end="url(#arr15d)"/>
+
+                <ellipse cx="478" cy="400" rx="38" ry="18" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.4"/>
+                <text x="478" y="398" text-anchor="middle" font-size="9" font-weight="bold" fill="#854d0e">userpref</text>
+                <text x="478" y="408" text-anchor="middle" font-size="9" font-weight="bold" fill="#854d0e">cache</text>
+
+                <ellipse cx="524" cy="450" rx="46" ry="20" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+                <text x="524" y="454" text-anchor="middle" font-size="10" font-weight="bold" fill="#0369a1">UserPref DB</text>
+
+                <line x1="448" y1="434" x2="462" y2="418" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+                <line x1="462" y1="450" x2="475" y2="450" stroke="#1e293b" stroke-width="1.1" marker-end="url(#arr15d)"/>
+
+                <!-- Providers -> userpref cache -->
+                <line x1="472" y1="252" x2="464" y2="383" stroke="#64748b" stroke-width="1" stroke-dasharray="2,2" marker-end="url(#arr15d)"/>
+                <line x1="482" y1="296" x2="474" y2="381" stroke="#64748b" stroke-width="1" stroke-dasharray="2,2" marker-end="url(#arr15d)"/>
+                <line x1="494" y1="340" x2="486" y2="381" stroke="#64748b" stroke-width="1" stroke-dasharray="2,2" marker-end="url(#arr15d)"/>
+            </svg>
+        </div>
+
+        <h3 class="subsection">Database Schemas (Postgres)</h3>
+        <div class="two-col">
+            <div class="box" style="font-size:11px; line-height:14.5px;">
+                <strong>1. <code>Templates (Postgres)</code>:</strong>
+                <br><code>template_id</code>, <code>name</code>, <code>type (transactional/promotional)</code>, <code>channel</code> (SMS must be concise; Email can have rich images/HTML), <code>content</code>, <code>variables</code>, <code>version</code>, <code>is_active</code>, <code>created_at</code>, <code>updated_at</code>.
+                <br><br><strong>2. <code>User_Preference (Postgres)</code>:</strong>
+                <br><code>id</code>, <code>client_id</code>, <code>external_user_id</code>, <code>preferences {"email": true, "sms": false, "push": true}</code>, <code>updated_at</code>.
+            </div>
+            <div class="box" style="font-size:11px; line-height:14.5px;">
+                <strong>3. <code>Notifications (Postgres)</code>:</strong>
+                <br><code>notification_id</code>, <code>client_id (Partition)</code>, <code>external_user_id</code>, <code>template_id</code>, <code>channel</code>, <code>payload</code>, <code>status (PENDING, SCHEDULED, SENT, DELIVERED, FAILED, CANCELLED)</code>, <code>priority (high/normal/low)</code>, <code>scheduled_at</code>, <code>last_updated_at</code>, <code>...metadata</code>.
+                <br><br><strong>4. <code>Notifications_outbox</code>:</strong>
+                <br><code>outbox_id</code>, <code>notification_id</code>, <code>event_type</code>, <code>payload</code>, <code>published</code>, <code>created_at</code>.
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 15: Notification System</div>
+        <div class="page-number">Page 2 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 3 ============ -->
+    <div class="page">
+        <h2 class="section">5. Deep Dive Explanations &mdash; Every Component &amp; Trade-off</h2>
+
+        <h3 class="subsection">A. Why User Preference Uses Kafka + Cache</h3>
+        <ul style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+            <li><strong>Write Spike:</strong> Thousands of clients &times; millions of users &rarr; 40&ndash;60% changing preferences generates millions of req/min. Writing directly to <code>UserPref DB</code> would overload it. So <code>User Preference Svc</code> publishes to <code>Kafka (topic: user_preference)</code>, and <code>User Pref Consumer</code> writes to <code>UserPref DB</code> + updates <code>userpref cache</code>.</li>
+            <li><strong>Read Optimization:</strong> Before sending any SMS/Email/Push, providers check <code>userpref cache</code> (instead of scanning <code>UserPref DB</code> on every message). If preference is <code>false</code>, discard!</li>
+        </ul>
+
+        <h3 class="subsection">B. Notification Queue (Kafka) &amp; 11 Topics</h3>
+        <ul style="margin-top:4px; padding-left:18px; font-size:11.8px; line-height:16.5px;">
+            <li><code>Notification Svc</code> cannot call providers synchronously at <code>1M+ notifications/min</code>. We introduce <code>Notification Queue (Kafka)</code> partitioned by priority &amp; channel:
+                <br>&bull; <strong>Critical (OTP / Bank):</strong> <code>notifications.critical.email</code>, <code>.sms</code>, <code>.push</code>
+                <br>&bull; <strong>Standard:</strong> <code>notifications.standard.email</code>, <code>.sms</code>, <code>.push</code>
+                <br>&bull; <strong>Promotional:</strong> <code>notifications.promotional.email</code>, <code>.sms</code>, <code>.push</code>
+                <br>&bull; <strong>Bulk / Retry / DLQ:</strong> <code>notifications.bulk.email</code> (for bulk blasts), <code>notifications.retry</code> (exponential backoff on consumer failure), <code>notifications.dlq</code> (after 2&ndash;3 failed retries, support team inspects manually).</li>
+        </ul>
+
+        <h3 class="subsection">C. Critical Durability Bug &rarr; Outbox + CDC vs Fast OTP Path</h3>
+        <div class="two-col">
+            <div class="box">
+                <strong style="color:#8c1c1c;">Problem: Lost Message (<code>"ABC"</code>)</strong>
+                <p style="font-size:11.5px; line-height:16px; margin-top:4px;">If <code>Notification Svc</code> pushes message <code>ABC</code> directly to Kafka and immediately returns <code>200 ACK</code> to Amazon/Uber, and Kafka crashes before a consumer persists it, <code>ABC</code> is <strong>lost forever</strong> even though we told Amazon it was accepted!</p>
+                <strong style="color:#065f46; display:block; margin-top:6px;">Fix: Outbox + CDC (Standard / Promotional)</strong>
+                <p style="font-size:11.5px; line-height:16px; margin-top:3px;"><code>Notification Svc</code> writes to <strong>both</strong> <code>Notifications</code> and <code>Notifications_outbox</code> in DB <em>before</em> ACKing the client. A <strong>CDC</strong> pipeline reads <code>Notifications_outbox</code> and writes to <code>Kafka</code>. This guarantees <strong>zero data loss</strong> and still stays well under our <code>5&ndash;10s</code> promotional latency budget.</p>
+            </div>
+            <div class="box">
+                <strong style="color:#1e3a8a;">Fast Path for OTPs (High Priority)</strong>
+                <p style="font-size:11.5px; line-height:16px; margin-top:4px;">DB + CDC adds latency that would cause OTPs to expire! Therefore, <strong>OTP / critical</strong> messages bypass Outbox/CDC and go <strong>directly</strong> from <code>Notification Svc</code> &rarr; <code>Notification Queue (Kafka)</code>. <em>(What if an OTP is lost? Users have a "Resend OTP" button after 10&ndash;20s!)</em></p>
+                <strong style="color:#991b1b; display:block; margin-top:6px;">Dedicated <code>OTP Svc</code> + Horizontal Scaling</strong>
+                <p style="font-size:11.5px; line-height:16px; margin-top:3px;"><code>OTP Svc</code> consumes <strong>only</strong> <code>critical</code> topics (separating OTPs from promotional blasts) and is <strong>horizontally scaled</strong> across regions so consumer lag never delays OTPs.</p>
+            </div>
+        </div>
+
+        <h3 class="subsection">D. Delivery Status, Webhooks, Reporting &amp; Dual Rate Limiting</h3>
+        <div class="two-col">
+            <div class="box">
+                <strong>Delivery Status &amp; Reporting:</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.5px; line-height:16px;">
+                    <li><strong>Don't let all providers write to DB directly!</strong> Providers push status events to <code>Kafka (delivery_status)</code> &rarr; <code>Dlvy Cons</code> updates <code>Notifications</code> (final status) AND writes micro-level event history to <code>Notification Evnt (BQ)</code> (BigQuery).</li>
+                    <li><strong>Webhook for <code>DELIVERED</code>:</strong> Providers only know <code>SENT</code>. Expose a <strong>Webhook</strong> on each provider so Twilio/SendGrid/FCM/APNS send delivery confirmation callbacks &rarr; pushed to <code>Kafka (delivery_status)</code>.</li>
+                    <li><strong>Reporting Svc:</strong> Reads final status from <code>Notifications</code> DB + step-by-step timeline (scheduled &rarr; sent &rarr; delivered) from <code>Notification Evnt (BQ)</code>.</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong>Dual Rate Limiting (2 Places!):</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.5px; line-height:16px;">
+                    <li><strong>1. At API Gateway:</strong> Protects our public API from spammers, hackers, or rogue clients flooding requests.</li>
+                    <li><strong>2. Before External Providers:</strong> <code>Twilio/MSG91</code>, <code>SendGrid/SES</code>, and <code>FCM/APNS</code> enforce their own strict rate limits. A <code>Rate Limiter</code> before external calls prevents bursts from getting dropped/rejected by 3rd-party providers.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 15: Notification System</div>
+        <div class="page-number">Page 3 of 4</div>
+    </div>
+
+    <!-- ============ PAGE 4 ============ -->
+    <div class="page">
+        <h2 class="section" id="cheatsheet">Quick Cheat Sheet &amp; Source Flags</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Flow / Component</th>
+                    <th>Tech / Pattern Used</th>
+                    <th>Why It's Needed</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Standard / Promo Writes</strong></td>
+                    <td><code>Notifications</code> + <code>Outbox</code> + <code>CDC</code> &rarr; Kafka</td>
+                    <td>Guarantees durability (no lost messages if Kafka crashes); &lt;5&ndash;10s latency OK</td>
+                </tr>
+                <tr>
+                    <td><strong>OTP / Critical Writes</strong></td>
+                    <td><code>Notification Svc</code> &rarr; Kafka (<code>critical</code> topic) &rarr; <code>OTP Svc</code></td>
+                    <td>Bypasses DB+CDC for real-time delivery; horizontally scaled to avoid consumer lag</td>
+                </tr>
+                <tr>
+                    <td><strong>User Preferences</strong></td>
+                    <td>Kafka (<code>user_preference</code>) &rarr; <code>UserPref DB</code> + <code>userpref cache</code></td>
+                    <td>Absorbs preference update spikes; cache prevents DB scans on every send</td>
+                </tr>
+                <tr>
+                    <td><strong>External Providers</strong></td>
+                    <td>Twilio/MSG91 (SMS), SendGrid/SES (Email), FCM/APNS (Push)</td>
+                    <td>Actual delivery + <strong>Webhooks</strong> to confirm <code>DELIVERED</code> status</td>
+                </tr>
+                <tr>
+                    <td><strong>Status &amp; Analytics</strong></td>
+                    <td><code>Kafka (delivery_status)</code> &rarr; <code>Dlvy Cons</code> &rarr; Postgres + BigQuery</td>
+                    <td>Single writer to DB; Postgres stores final state, BigQuery stores full event timeline</td>
+                </tr>
+                <tr>
+                    <td><strong>Failure Handling</strong></td>
+                    <td><code>notifications.retry</code> (exp. backoff) &rarr; <code>notifications.dlq</code></td>
+                    <td>Retries transient failures; DLQ lets support inspect unrecoverable messages</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="two-col" style="margin-top:12px;">
+            <div class="box">
+                <strong style="color:#1e3a8a;">Key Numbers &amp; Acronyms</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.6px; line-height:16px;">
+                    <li><strong>Scale:</strong> <code>1M+ notifications/min</code></li>
+                    <li><strong>OTP Latency:</strong> Near real-time (resends after <code>10&ndash;20s</code> expiry)</li>
+                    <li><strong>Promotional Latency:</strong> <code>5&ndash;10s</code> delay acceptable</li>
+                    <li><strong>FCM:</strong> Firebase Cloud Messaging (Android)</li>
+                    <li><strong>APNS:</strong> Apple Push Notification Service (iOS)</li>
+                    <li><strong>CDC:</strong> Change Data Capture (Outbox &rarr; Kafka)</li>
+                    <li><strong>DLQ:</strong> Dead Letter Queue (after <code>2&ndash;3</code> retries)</li>
+                </ul>
+            </div>
+            <div class="box">
+                <strong style="color:#9a3412;">Source Flags (Transcript &amp; Whiteboard Check)</strong>
+                <ul style="margin-top:4px; padding-left:16px; font-size:11.4px; line-height:15.5px;">
+                    <li><strong>Whiteboard typo:</strong> <code>Notification Queue (kafaka)</code> &rarr; Kafka; <code>ABC</code> next to DB is the example message from the transcript.</li>
+                    <li><strong>Field naming mismatch:</strong> API payload in Step 3 uses <code>"inApp": true</code>, whereas <code>User_Preference</code> DB schema uses <code>"push": true</code>.</li>
+                    <li><strong>Bulk SMS:</strong> Transcript mentions <code>bulk SMS</code> too, while whiteboard topic list explicitly shows <code>notifications.bulk.email</code>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="page-footer-tag">HLD Notes &bull; System Design 15: Notification System</div>
+        <div class="page-number">Page 4 of 4</div>
+    </div>
+</body>
+
+</html>
